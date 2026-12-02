@@ -51,6 +51,8 @@ const schema = z.object({
     }),
   maxQtyPerLine: wholeNumber(1, 99, 'Use a whole number from 1 to 99.'),
   lowStockThreshold: wholeNumber(0, 1000, 'Use a whole number from 0 to 1,000.'),
+  refundTax: z.boolean(),
+  refundShipping: z.boolean(),
 });
 type Values = z.infer<typeof schema>;
 
@@ -393,6 +395,22 @@ function StoreForm({ settings }: { settings: Settings }) {
                 </Link>
                 .
               </p>
+            </Card>
+
+            <Card title="Refund policy" description="Control what is refundable when processing cancellation or return refunds.">
+              <div className="space-y-4">
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" className="toggle" {...register('refundTax')} />
+                  <span className="text-sm font-medium">Refund tax</span>
+                </label>
+                <p className="text-xs text-ink-muted ml-9">Include proportional tax in refund calculations.</p>
+
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" className="toggle" {...register('refundShipping')} />
+                  <span className="text-sm font-medium">Refund shipping</span>
+                </label>
+                <p className="text-xs text-ink-muted ml-9">Include proportional shipping cost in refund calculations (applies only when entire order is cancelled).</p>
+              </div>
             </Card>
           </div>
 

@@ -143,6 +143,8 @@ export const inventoryService = {
           stock: query.filters?.stock,
           category: query.filters?.category,
           status: query.filters?.status,
+          itemGroup: query.filters?.itemGroup,
+          navLink: query.filters?.navLink,
           sort,
           dir: query.dir,
           page: query.page,

@@ -12,6 +12,8 @@ export interface InventoryQuery {
   stock?: string;
   category?: string;
   status?: string;
+  itemGroup?: string;
+  navLink?: string;
   sort?: string;
   dir?: 'asc' | 'desc';
   page?: number;

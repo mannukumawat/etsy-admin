@@ -108,6 +108,8 @@ export interface ProductVariant {
   stock: number;
   /** Subset of the product's image media ids shown when this variant is selected. */
   imageIds: string[];
+  /** Hidden variants stay editable in the admin but are not offered on the storefront. */
+  isVisible: boolean;
 }
 
 export interface ProductSpec {
@@ -126,7 +128,7 @@ export interface Product {
   name: Localized;
   shortDescription: Localized;
   description: Localized;
-  categoryId: string;
+  categoryId: string | null;
   itemGroupId?: string | null;
   navLinkId?: string | null;
   /** Optional collection this product belongs to (M-P1). */
@@ -195,7 +197,7 @@ export interface InventoryRow {
   productName: Localized;
   variantLabel: string | null;
   imageUrl: string | null;
-  categoryId: string;
+  categoryId: string | null;
   productStatus: ProductStatus;
   stock: number;
   lastAdjustedAt: ISODate | null;
@@ -530,6 +532,8 @@ export interface StoreSettings {
   handlingDays: { min: number; max: number };
   maxQtyPerLine: number;
   lowStockThreshold: number;
+  refundTax: boolean;
+  refundShipping: boolean;
   updatedAt: ISODate;
 }
 
@@ -603,6 +607,8 @@ export interface Settings {
   shipping: ShippingSettings;
   tax: TaxSettings;
   currencies: CurrencySettings;
+  languages?: Array<{ code: string; name: string; enabled: boolean; position: number }>;
+  regions?: Array<{ code: string; name: string; languageCode: string; currency: string; enabled: boolean; position: number }>;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -138,7 +138,7 @@ function RejectPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) 
 }
 
 function PickupPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) {
-  const [pickupAddress, setPickupAddress] = useState('');
+  const [pickupAddress, setPickupAddress] = useState(ret.customerAddress ?? '');
   const [carrier, setCarrier] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -292,17 +292,26 @@ function InspectPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void })
 }
 
 function RefundPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) {
-  const [amount, setAmount] = useState(String(ret.refundableAmount));
-  const [method, setMethod] = useState('original');
+  const isWalletOrder = ret.orderPaymentMethod === 'wallet';
+  const defaultMethod = isWalletOrder ? 'store_credit'
+    : ret.customerRefundPreference === 'wallet' ? 'store_credit'
+    : ret.customerRefundPreference === 'original' ? 'original'
+    : 'original';
+  // Show amounts in major units (dollars) — convert to minor on submit
+  const [amountMajor, setAmountMajor] = useState((ret.refundableAmount / 100).toFixed(2));
+  const [method, setMethod] = useState(defaultMethod);
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   const submit = async () => {
+    const amountMinor = Math.round(parseFloat(amountMajor) * 100);
+    if (!amountMinor || amountMinor <= 0) { setErr('Enter a valid amount.'); return; }
+    if (amountMinor > ret.refundableAmount) { setErr(`Max refundable: ${formatWithCode(ret.refundableAmount, ret.currency ?? 'USD')}`); return; }
     setBusy(true); setErr('');
     try {
-      await processRefund(ret.id, { amount: Number(amount), method, reference: reference || undefined, note: note || undefined });
+      await processRefund(ret.id, { amount: amountMinor, method, reference: reference || undefined, note: note || undefined });
       toast(
         method === 'original'
           ? 'Refund issued via the payment provider.'
@@ -319,17 +328,27 @@ function RefundPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) 
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-semibold text-ink">Process refund</h4>
+      {isWalletOrder && (
+        <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+          Order was paid via wallet — refund via store credit.
+        </p>
+      )}
+      {!isWalletOrder && ret.customerRefundPreference && (
+        <p className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
+          Customer preference: <strong>{ret.customerRefundPreference === 'wallet' ? 'Store Wallet' : ret.customerRefundPreference === 'original' ? 'Original payment method' : ret.customerRefundPreference}</strong>
+        </p>
+      )}
       <div>
-        <label className="label">Amount ({ret.currency ?? 'USD'} minor units, max {formatWithCode(ret.refundableAmount, ret.currency ?? 'USD')})</label>
-        <input type="number" min={1} max={ret.refundableAmount} value={amount} onChange={(e) => setAmount(e.target.value)} className="input w-full" />
+        <label className="label">Amount ({ret.currency ?? 'USD'}, max {formatWithCode(ret.refundableAmount, ret.currency ?? 'USD')})</label>
+        <input type="number" min={0.01} step={0.01} max={ret.refundableAmount / 100} value={amountMajor} onChange={(e) => setAmountMajor(e.target.value)} className="input w-full" />
       </div>
       <div>
         <label className="label">Method</label>
         <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-full">
-          <option value="original">Original payment method</option>
+          {!isWalletOrder && <option value="original">Original payment method</option>}
+          <option value="store_credit">Store credit (wallet)</option>
           <option value="manual_bank">Manual bank transfer</option>
           <option value="manual_upi">Manual UPI</option>
-          <option value="store_credit">Store credit</option>
         </select>
       </div>
       {(method === 'manual_bank' || method === 'manual_upi') && (

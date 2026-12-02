@@ -16,6 +16,8 @@ import {
   LayoutDashboard,
   Layers,
   Link2,
+  MapPin,
+  Mail,
   Package,
   Receipt,
   RotateCcw,
@@ -85,7 +87,14 @@ export const NAV: NavGroup[] = [
       { to: '/content/pages', label: 'Pages', icon: FileText },
       { to: '/navigation', label: 'Navigation', icon: Link2 },
       { to: '/collections', label: 'Collections', icon: Layers },
+    ],
+  },
+  {
+    label: 'Localization',
+    items: [
+      { to: '/settings/localization', label: 'Localization', icon: MapPin },
       { to: '/translations', label: 'Translations', icon: Languages },
+      { to: '/settings/currencies', label: 'Currencies', icon: Globe2 },
     ],
   },
   {
@@ -94,7 +103,7 @@ export const NAV: NavGroup[] = [
       { to: '/settings/store', label: 'Store', icon: Store },
       { to: '/settings/shipping', label: 'Shipping', icon: Truck },
       { to: '/settings/tax', label: 'Tax', icon: Receipt },
-      { to: '/settings/currencies', label: 'Currencies', icon: Globe2 },
+      { to: '/settings/email-templates', label: 'Email templates', icon: Mail },
     ],
   },
 ];

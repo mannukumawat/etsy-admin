@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, SearchX, X } from 'lucide-react';
 import { CustomerKindBadge } from '@/components/orders/CustomerKindBadge';
 import { itemCount, paymentMethodLabel } from '@/components/orders/orderDisplay';
@@ -7,7 +7,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/Feedback';
 import { FilterBar } from '@/components/ui/FilterBar';
-import { PageHeader } from '@/components/ui/Page';
+import { PageHeader, Tabs } from '@/components/ui/Page';
 import { FulfilmentBadge, PaymentBadge } from '@/components/ui/StatusBadges';
 import { usePageMeta, useSettings } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
@@ -37,11 +37,35 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
+// Active = orders still being processed; Completed = delivered or cancelled.
+const TAB_FULFILMENT: Record<string, string> = {
+  active: 'unfulfilled,processing,shipped',
+  completed: 'delivered,cancelled',
+};
+
 export default function OrdersPage() {
   usePageMeta('Orders', [{ label: 'Sales' }]);
   const id = useId();
+  const [params, setParams] = useSearchParams();
+  const tab = (['active', 'completed', 'all'] as const).find((t) => t === params.get('tab')) ?? 'active';
+
   const list = useListParams(FILTER_KEYS, { sort: 'date', dir: 'desc' });
-  const { data, isLoading, isFetching, error, refetch } = useQuery(`orders:list:${list.key}`, () => orderService.list(list.query), { keepPrevious: true });
+
+  // The tab overrides the fulfilment filter when "all" is not selected.
+  const effectiveQuery = {
+    ...list.query,
+    filters: {
+      ...list.query.filters,
+      // Tab-driven status takes priority; "all" tab = no status constraint.
+      fulfilment: tab !== 'all' ? TAB_FULFILMENT[tab] : (list.query.filters?.fulfilment ?? ''),
+    },
+  };
+
+  const { data, isLoading, isFetching, error, refetch } = useQuery(
+    `orders:list:${tab}:${list.key}`,
+    () => orderService.list(effectiveQuery),
+    { keepPrevious: true },
+  );
   const { data: settings } = useSettings();
   const currencies = settings?.currencies.currencies.map((c) => c.code) ?? FALLBACK_CURRENCIES;
   const f = list.query.filters ?? {};
@@ -115,6 +139,22 @@ export default function OrdersPage() {
           </ButtonLink>
         }
       />
+      <Tabs
+        className="mb-4"
+        label="Order views"
+        value={tab}
+        onChange={(id) => {
+          const next = new URLSearchParams(params);
+          if (id === 'all') next.delete('tab');
+          else next.set('tab', id);
+          setParams(next, { replace: true });
+        }}
+        tabs={[
+          { id: 'active', label: 'Active' },
+          { id: 'completed', label: 'Completed' },
+          { id: 'all', label: 'All orders' },
+        ]}
+      />
       <div className="card">
         <FilterBar
           search={list.query.q ?? ''}
@@ -122,7 +162,8 @@ export default function OrdersPage() {
           searchPlaceholder="Search order number, name or email"
           filters={[
             { key: 'payment', label: 'Payment', options: PAYMENT_ORDER.map((s) => ({ value: s, label: PAYMENT_LABEL[s] })) },
-            { key: 'fulfilment', label: 'Fulfilment', options: FULFILMENT_ORDER.map((s) => ({ value: s, label: FULFILMENT_LABEL[s] })) },
+            // Fulfilment filter only shown on "All orders" tab — Active/Completed tabs already filter by status.
+            ...(tab === 'all' ? [{ key: 'fulfilment', label: 'Fulfilment', options: FULFILMENT_ORDER.map((s) => ({ value: s, label: FULFILMENT_LABEL[s] })) }] : []),
             { key: 'currency', label: 'Currency', options: currencies.map((c) => ({ value: c, label: c })) },
             { key: 'customer', label: 'Customer', options: [{ value: 'account', label: 'Account' }, { value: 'guest', label: 'Guest' }] },
           ]}

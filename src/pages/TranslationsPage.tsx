@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Languages } from 'lucide-react';
-import { translationsApi, type ContentLang, type TranslationRow } from '@/api';
+import { translationsApi, type ContentLang, type TranslationRow, settingsApi } from '@/api';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Notice, Skeleton } from '@/components/ui/Feedback';
 import { PageHeader } from '@/components/ui/Page';
@@ -20,7 +20,8 @@ function sourceId(source: string): string {
   return h.toString(36);
 }
 
-const LANGS: Array<{ code: ContentLang; label: string }> = [
+// Fallback if backend not loaded yet
+const DEFAULT_LANGS: Array<{ code: ContentLang; label: string }> = [
   { code: 'de', label: 'Deutsch' },
   { code: 'fr', label: 'Français' },
   { code: 'it', label: 'Italiano' },
@@ -28,7 +29,7 @@ const LANGS: Array<{ code: ContentLang; label: string }> = [
 ];
 
 function Row({ row, lang, scope }: { row: TranslationRow; lang: ContentLang; scope: 'content' | 'ui' }) {
-  const saved = row.translations[lang];
+  const saved = row.translations[lang] ?? '';
   const [text, setText] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,7 @@ function Row({ row, lang, scope }: { row: TranslationRow; lang: ContentLang; sco
       </div>
       <div className="min-w-0">
         <label className="sr-only" htmlFor={`tr-${lang}-${sourceId(row.source)}`}>
-          {LANGS.find((l) => l.code === lang)?.label} translation
+          {lang} translation
         </label>
         <textarea
           id={`tr-${lang}-${sourceId(row.source)}`}
@@ -95,10 +96,22 @@ function Row({ row, lang, scope }: { row: TranslationRow; lang: ContentLang; sco
 }
 
 export default function TranslationsPage() {
-  usePageMeta('Translations', [{ label: 'Content' }]);
+  usePageMeta('Translations', [{ label: 'Localization' }]);
+  // Fetch enabled non-English languages from backend (same source as Languages settings page)
+  const [backendLangs, setBackendLangs] = useState<Array<{ code: ContentLang; label: string }> | null>(null);
+  useEffect(() => {
+    settingsApi.fetchLanguages().then((items) => {
+      const nonEnglish = items
+        .filter((l) => l.enabled && !l.code.startsWith('en'))
+        .map((l) => ({ code: l.code as ContentLang, label: l.name }));
+      setBackendLangs(nonEnglish.length > 0 ? nonEnglish : DEFAULT_LANGS);
+    }).catch(() => setBackendLangs(DEFAULT_LANGS));
+  }, []);
+  const LANGS = backendLangs ?? DEFAULT_LANGS;
+
   const list = useListParams(['lang', 'status'], { pageSize: 25 });
   const f = list.query.filters ?? {};
-  const lang = (LANGS.some((l) => l.code === f.lang) ? f.lang : 'de') as ContentLang;
+  const lang = (LANGS.some((l) => l.code === f.lang) ? f.lang : LANGS[0]?.code ?? 'de') as ContentLang;
   const status = f.status ?? 'all';
   const [search, setSearch] = useState(list.query.q ?? '');
   const [scope, setScope] = useState<'content' | 'ui'>('content');
@@ -118,8 +131,11 @@ export default function TranslationsPage() {
       <PageHeader
         description={
           <p>
-            Store content is written in English. Shoppers who pick Deutsch, Français, Italiano or Español see these translations; anything not translated shows in English. If you change
-            the English text of a product or page, its old translation stops applying and the new text appears here as missing.
+            Store content is written in English.
+            {LANGS.length > 0 && (
+              <> Shoppers who pick <strong>{LANGS.map((l) => l.label).join(', ')}</strong> see these translations; anything not translated shows in English.</>
+            )}
+            {' '}Add more languages in <a href="/settings/localization" className="link">Localization settings</a>. When a language is added there, it appears here as a new tab.
           </p>
         }
       />
@@ -183,7 +199,7 @@ export default function TranslationsPage() {
           <>
             <div className="hidden grid-cols-2 gap-6 border-b border-sand-200 px-5 py-2 text-2xs font-semibold uppercase tracking-wider text-ink-muted lg:grid">
               <span>English (original)</span>
-              <span>{LANGS.find((l) => l.code === lang)?.label}</span>
+              <span>{LANGS.find((l) => l.code === lang)?.label ?? lang}</span>
             </div>
             <ul className="divide-y divide-sand-200">
               {data.items.map((row) => (

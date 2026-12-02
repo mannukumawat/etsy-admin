@@ -57,6 +57,9 @@ export interface AdminReturn {
   receivedAt: string | null;
   inspectedAt: string | null;
   refundedAt: string | null;
+  customerAddress?: string | null;
+  orderPaymentMethod?: string | null;
+  customerRefundPreference?: string | null;
   events: ReturnEvent[];
   refund: ReturnRefund | null;
 }

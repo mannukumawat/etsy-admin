@@ -201,7 +201,7 @@ function CouponForm({ coupon, others, products, categories, currencies, onSaving
         id: p.id,
         label: p.name.en,
         keywords: `${p.slug} ${p.variants.map((v) => v.sku).join(' ')}`,
-        meta: [categoryName.get(p.categoryId) ?? 'No category', formatUsd(unitPrice(p)), p.status !== 'active' ? (p.status === 'draft' ? 'Draft' : 'Archived') : null].filter(Boolean).join(' · '),
+        meta: [p.categoryId ? (categoryName.get(p.categoryId) ?? 'No category') : 'No category', formatUsd(unitPrice(p)), p.status !== 'active' ? (p.status === 'draft' ? 'Draft' : 'Archived') : null].filter(Boolean).join(' · '),
       }));
   const categoryItems: ChecklistItem[] = (categories ?? []).map((c) => ({
     id: c.id,
@@ -446,7 +446,7 @@ function CouponTester({ control, coupon, products, categories, currencies }: { c
     const lines: CouponCart['lines'] = [];
     if (mode === 'product') {
       if (!product) problem = 'There are no products to test with.';
-      else lines.push({ productId: product.id, categoryId: product.categoryId, lineTotalUsd: unitPrice(product) * Math.max(1, Math.floor(Number(qty)) || 1) });
+      else lines.push({ productId: product.id, categoryId: product.categoryId ?? '', lineTotalUsd: unitPrice(product) * Math.max(1, Math.floor(Number(qty)) || 1) });
     } else {
       const amt = parseMajor(amount);
       if (amt === null || amt <= 0) problem = 'Enter an item subtotal above zero.';

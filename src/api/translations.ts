@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 
-export type ContentLang = 'de' | 'fr' | 'it' | 'es';
+/** Any enabled non-English language code — dynamic, not a fixed union. */
+export type ContentLang = string;
 
 export interface TranslationRow {
   key?: string;

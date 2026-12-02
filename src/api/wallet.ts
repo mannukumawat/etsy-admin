@@ -4,7 +4,7 @@ export interface AdminWalletTransaction {
   id: string;
   customerId: string;
   type: string;
-  amountPaise: number;
+  amountMinor: number;
   balanceAfter: number;
   reference: string;
   orderId: string | null;
@@ -23,13 +23,13 @@ export interface AdminWalletTransactionList {
 
 export interface AdminWalletCustomer {
   customerId: string;
-  balancePaise: number;
+  balanceMinor: number;
   transactions: AdminWalletTransactionList;
 }
 
 export interface AdminWalletTopup {
   id: string;
-  amountPaise: number;
+  amountMinor: number;
   razorpayOrderId: string;
   razorpayPaymentId: string | null;
   status: string;
@@ -57,9 +57,9 @@ export function fetchCustomerTopups(customerId: string, page = 1, signal?: Abort
  *  `admin-adjust:` ledger row + audit-log entry; NOT a Razorpay top-up. */
 export function adjustCustomerWallet(
   customerId: string,
-  input: { direction: 'credit' | 'debit'; amountPaise: number; note: string },
-): Promise<{ customerId: string; balancePaise: number; txId: string; reference: string }> {
-  return apiClient.post<{ customerId: string; balancePaise: number; txId: string; reference: string }>(
+  input: { direction: 'credit' | 'debit'; amountMinor: number; note: string },
+): Promise<{ customerId: string; balanceMinor: number; txId: string; reference: string }> {
+  return apiClient.post<{ customerId: string; balanceMinor: number; txId: string; reference: string }>(
     `/api/admin/wallet/customers/${encodeURIComponent(customerId)}/adjust`,
     input,
   );

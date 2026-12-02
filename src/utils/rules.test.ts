@@ -33,7 +33,7 @@ function baseProduct(over: Partial<ProductInput> = {}): ProductInput {
     baseSalePrice: null,
     images: [{ mediaId: 'm1', alt: L('Mug') }],
     options: [],
-    variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: null, stock: 3, imageIds: [] }],
+    variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: null, stock: 3, imageIds: [], isVisible: true }],
     weight: { value: 300, unit: 'g' },
     dimensions: { length: 10, width: 8, height: 9, unit: 'cm' },
     specs: [],
@@ -66,7 +66,7 @@ describe('product rules: variants and SKUs', () => {
   });
 
   it('keeps existing variant data when options change and adds defaults for new combinations', () => {
-    const existing = [{ id: 'x--sand', sku: 'YS-X-SAND', options: { color: 'sand' }, price: 3000, salePrice: null, stock: 7, imageIds: [] }];
+    const existing = [{ id: 'x--sand', sku: 'YS-X-SAND', options: { color: 'sand' }, price: 3000, salePrice: null, stock: 7, imageIds: [], isVisible: true }];
     const out = syncVariants([color, size], existing, { price: 2800, salePrice: null, skuPrefix: 'YS-X', idPrefix: 'x' });
     expect(out).toHaveLength(4);
     // The colour-only variant adopts the new option's first value and keeps its data; the rest are new.
@@ -75,6 +75,14 @@ describe('product rules: variants and SKUs', () => {
     const again = syncVariants([color, size], out.map((v) => ({ ...v, stock: 5 })), { price: 1, salePrice: null, skuPrefix: 'YS-X', idPrefix: 'x' });
     expect(again.every((v) => v.stock === 5)).toBe(true);
     expect(new Set(again.map((v) => v.sku)).size).toBe(4);
+  });
+
+  it('generates an SKU for a reused default variant whose SKU is blank', () => {
+    const existing = [{ id: 'default', sku: '', options: {}, price: 3000, salePrice: null, stock: 0, imageIds: [], isVisible: true }];
+    const out = syncVariants([size], existing, { price: 3000, salePrice: null, skuPrefix: 'YS-PRODUCT', idPrefix: 'product' });
+    expect(out).toHaveLength(2);
+    expect(out.every((variant) => variant.sku.length > 0)).toBe(true);
+    expect(new Set(out.map((variant) => variant.sku)).size).toBe(2);
   });
 
   it('keeps auto-SKUs unique when option values share their first 10 characters', () => {
@@ -103,8 +111,8 @@ describe('product rules: variants and SKUs', () => {
     const p = baseProduct({
       options: [color],
       variants: [
-        { id: 'a', sku: 'YS-DUP', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [] },
-        { id: 'b', sku: 'ys-dup', options: { color: 'sage' }, price: 100, salePrice: null, stock: 0, imageIds: [] },
+        { id: 'a', sku: 'YS-DUP', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [], isVisible: true },
+        { id: 'b', sku: 'ys-dup', options: { color: 'sage' }, price: 100, salePrice: null, stock: 0, imageIds: [], isVisible: true },
       ],
     });
     expect(paths(validateProduct(p, ctx()))).toContain('variants.1.sku');
@@ -116,8 +124,8 @@ describe('product rules: variants and SKUs', () => {
     const p = baseProduct({
       options: [color],
       variants: [
-        { id: 'a', sku: 'YS-A', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [] },
-        { id: 'b', sku: 'YS-B', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [] },
+        { id: 'a', sku: 'YS-A', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [], isVisible: true },
+        { id: 'b', sku: 'YS-B', options: { color: 'sand' }, price: 100, salePrice: null, stock: 0, imageIds: [], isVisible: true },
       ],
     });
     const issues = validateProduct(p, ctx());
@@ -129,7 +137,7 @@ describe('product rules: variants and SKUs', () => {
       baseProduct({
         basePrice: -1,
         baseSalePrice: 5000,
-        variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: 2800, stock: -2, imageIds: [] }],
+        variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: 2800, stock: -2, imageIds: [], isVisible: true }],
         weight: { value: -3, unit: 'g' },
       }),
       ctx([{ id: 'o', slug: 'test-mug', name: L('Taken'), variants: [] } as never]),
@@ -189,7 +197,7 @@ describe('variant labels (L-I7)', () => {
   });
 
   it('rejects stock above the shared cap when validating a product', () => {
-    const p = baseProduct({ variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: null, stock: 100_001, imageIds: [] }] });
+    const p = baseProduct({ variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: null, stock: 100_001, imageIds: [], isVisible: true }] });
     expect(paths(validateProduct(p, ctx()))).toContain('variants.0.stock');
   });
 });

@@ -17,7 +17,7 @@ import { errorMessage } from '@/services/api';
 import { categoryService } from '@/services/catalogServices';
 import { productService } from '@/services/productService';
 import { downloadImportTemplate, exportProductsExcel, importProductsExcel, type ImportResult } from '@/api/products';
-import { itemGroupsApi } from '@/api';
+import { itemGroupsApi, navLinksApi } from '@/api';
 import { API_MODE } from '@/api/config';
 import { confirmAction, toast } from '@/store';
 import type { Product, ProductStatus } from '@/types';
@@ -29,10 +29,11 @@ import { priceRange, totalStock } from '@/utils/productRules';
 export default function ProductsPage() {
   usePageMeta('Products', [{ label: 'Catalog' }]);
   const navigate = useNavigate();
-  const list = useListParams(['status', 'category', 'stock', 'flag', 'itemGroup'], { sort: 'updated', dir: 'desc' });
+  const list = useListParams(['status', 'category', 'stock', 'flag', 'itemGroup', 'navLink'], { sort: 'updated', dir: 'desc' });
   const { data, isLoading, isFetching, error, refetch } = useQuery(`products:list:${list.key}`, () => productService.list(list.query), { keepPrevious: true });
   const { data: categories } = useQuery('categories', () => categoryService.list());
   const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
+  const { data: navLinks } = useQuery('nav-links', () => navLinksApi.fetchNavLinks());
   const activeItemGroup = list.query.filters?.itemGroup ? itemGroups?.find((g) => g.id === list.query.filters?.itemGroup) : undefined;
   const { data: settings } = useSettings();
   const { map: media } = useMediaMap();
@@ -175,7 +176,7 @@ export default function ProductsPage() {
       },
     },
     { key: 'sku', header: 'SKU', hideBelow: 'lg', cell: (p) => <span className="font-mono text-xs">{p.variants.length === 1 ? p.variants[0].sku : `${p.variants.length} variants`}</span> },
-    { key: 'category', header: 'Category', hideBelow: 'md', cell: (p) => catName.get(p.categoryId) ?? <span className="text-ink-faint">—</span> },
+    { key: 'category', header: 'Category', hideBelow: 'md', cell: (p) => (p.categoryId ? catName.get(p.categoryId) : null) ?? <span className="text-ink-faint">—</span> },
     {
       key: 'price',
       header: 'Price (USD)',
@@ -253,22 +254,19 @@ export default function ProductsPage() {
             <Button
               variant="ghost"
               icon={<Download className="h-4 w-4" aria-hidden />}
-              onClick={() => void handleDownload(() => exportProductsExcel(API_MODE ? { q: list.query.q || undefined, status: list.query.filters?.status as ProductStatus | undefined, category: list.query.filters?.category, stock: list.query.filters?.stock as 'in' | 'low' | 'out' | undefined, flag: list.query.filters?.flag as 'featured' | 'bestseller' | 'new' | undefined, itemGroup: list.query.filters?.itemGroup, sort: (list.query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order', dir: list.query.dir ?? 'desc' } : {}))}
+              onClick={() => void handleDownload(() => exportProductsExcel(API_MODE ? { q: list.query.q || undefined, status: list.query.filters?.status as ProductStatus | undefined, category: list.query.filters?.category, stock: list.query.filters?.stock as 'in' | 'low' | 'out' | undefined, flag: list.query.filters?.flag as 'featured' | 'bestseller' | 'new' | undefined, itemGroup: list.query.filters?.itemGroup, navLink: list.query.filters?.navLink, sort: (list.query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order', dir: list.query.dir ?? 'desc' } : {}))}
               disabled={!API_MODE}
               title={!API_MODE ? 'Export needs the live backend — unavailable in demo mode.' : undefined}
             >
               Export Excel
             </Button>
-            <Button
-              variant="danger"
-              icon={<Trash2 className="h-4 w-4" aria-hidden />}
-              onClick={() => { setDeleteConfirmText(''); setDeleteAllOpen(true); }}
-            >
-              {filtered ? `Delete filtered (${data?.total ?? '…'})` : 'Delete All'}
-            </Button>
             <ButtonLink to="/products/new" variant="primary" icon={<PackagePlus className="h-4 w-4" aria-hidden />}>
               Add product
             </ButtonLink>
+            {/* Small fix 14: the red Delete All button used to sit right next to Add
+             *  product — one stray click from the most-used button on the page. It
+             *  now lives in the bulk-action bar below, which only appears once rows
+             *  are selected; the typed-DELETE confirm dialog is unchanged. */}
           </div>
         }
       />
@@ -320,12 +318,15 @@ export default function ProductsPage() {
         <FilterBar
           search={list.query.q ?? ''}
           onSearch={(q) => list.update({ q })}
-          searchPlaceholder="Search name, slug, SKU or tag"
+          searchPlaceholder="Search products…"
+          visibleFilterCount={4}
           filters={[
             { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'draft', label: 'Draft' }, { value: 'archived', label: 'Archived' }] },
             { key: 'category', label: 'Category', options: (categories ?? []).map((c) => ({ value: c.id, label: c.name.en })) },
             { key: 'stock', label: 'Stock', options: [{ value: 'in', label: 'In stock' }, { value: 'low', label: 'Low stock' }, { value: 'out', label: 'Out of stock' }] },
             { key: 'flag', label: 'Flag', options: [{ value: 'featured', label: 'Featured' }, { value: 'bestseller', label: 'Bestseller' }, { value: 'new', label: 'New arrival' }] },
+            { key: 'itemGroup', label: 'Item group', options: (itemGroups ?? []).map((g) => ({ value: g.id, label: g.nameEn })) },
+            { key: 'navLink', label: 'Nav link', options: (navLinks ?? []).map((n) => ({ value: n.id, label: n.label.en })) },
           ]}
           values={list.query.filters}
           onFilter={(k, v) => list.update({ [k]: v })}
@@ -346,6 +347,19 @@ export default function ProductsPage() {
             </Button>
             <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>
               Clear selection
+            </Button>
+            {/* Small fix 14: Delete All moved here from the page header, away from Add
+             *  product. It still deletes the whole catalogue (or the filtered set
+             *  when filters are active), not just the selected rows — the confirm
+             *  dialog says exactly how many, and still needs DELETE typed in. */}
+            <Button
+              size="xs"
+              variant="dangerOutline"
+              icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}
+              onClick={() => { setDeleteConfirmText(''); setDeleteAllOpen(true); }}
+              title={filtered ? 'Deletes every product matching the current filters, not just the selected rows.' : 'Deletes every product in the catalogue, not just the selected rows.'}
+            >
+              {filtered ? `Delete filtered (${data?.total ?? '…'})` : 'Delete All'}
             </Button>
           </div>
         )}

@@ -206,6 +206,7 @@ function buildProduct(src: ProductSource, media: MediaAsset[], rng: () => number
       salePrice: pricing.salePrice ?? null,
       stock: typeof src.stock === 'number' ? src.stock : src.stock(combo),
       imageIds: colorOption ? imageIds : [],
+      isVisible: true,
     };
   });
 
@@ -282,7 +283,7 @@ function extraProducts(media: MediaAsset[], now: Date): Product[] {
       basePrice: 3800,
       baseSalePrice: null,
       images: [],
-      variants: [{ id: 'p-table-runner--default', sku: 'YS-TABLE-RUNNER', options: {}, price: 3800, salePrice: null, stock: 0, imageIds: [] }],
+      variants: [{ id: 'p-table-runner--default', sku: 'YS-TABLE-RUNNER', options: {}, price: 3800, salePrice: null, stock: 0, imageIds: [], isVisible: true }],
       weight: { value: 250, unit: 'g' },
       dimensions: { length: 180, width: 35, height: null, unit: 'cm' },
       materials: { en: '100% linen' },
@@ -305,7 +306,7 @@ function extraProducts(media: MediaAsset[], now: Date): Product[] {
       basePrice: 1600,
       baseSalePrice: null,
       images: [{ mediaId: incenseImg, alt: { en: 'Clay incense holder on a wooden table' } }],
-      variants: [{ id: 'p-incense-holder--default', sku: 'YS-INCENSE-HOLDER', options: {}, price: 1600, salePrice: null, stock: 5, imageIds: [] }],
+      variants: [{ id: 'p-incense-holder--default', sku: 'YS-INCENSE-HOLDER', options: {}, price: 1600, salePrice: null, stock: 5, imageIds: [], isVisible: true }],
       weight: { value: 90, unit: 'g' },
       dimensions: { length: 9, width: 9, height: 2, unit: 'cm' },
       materials: { en: 'Unglazed terracotta' },

@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ChevronRight, ExternalLink, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, RotateCcw, Sparkles, UserCircle2 } from 'lucide-react';
 import { fetchOwnerUnreadCount } from '@/api/notifications';
+import { PageTips } from '@/components/layout/PageTips';
 import { useMediaMap } from '@/components/media/MediaPicker';
 import { IconButton } from '@/components/ui/Button';
 
@@ -50,21 +51,38 @@ function Brand({ collapsed }: { collapsed?: boolean }) {
   // H1: the admin header shows the logo the owner chose in Settings → Store, not the
   // bundled mark. The media map resolves the logo id to its URL (Cloudinary or
   // /media/:id); a missing logo falls back to the bundled mark.
-  const logoUrl = settings?.store.logoId ? media.get(settings.store.logoId)?.url : undefined;
+  const logoAsset = settings?.store.logoId ? media.get(settings.store.logoId) : undefined;
+  const logoUrl = logoAsset?.url;
+  // Small fix 13: the store logo is a wide wordmark (the seed logo is 240×64), not a
+  // square mark — rendering it as a 32px circle with object-cover cropped it to
+  // "our St…". Expanded, show the whole wordmark contained (height 8, width auto,
+  // capped so it fits the 240px sidebar) and skip the store-name text it already
+  // contains. Collapsed, the sidebar is only 68px wide, so a wide wordmark cannot
+  // fit — show the Sparkles mark instead; a near-square logo still shows as-is.
+  const logoWide = (logoAsset?.width ?? 0) > (logoAsset?.height ?? 0) * 1.5;
+  if (collapsed) {
+    return (
+      <Link to="/dashboard" className="flex min-w-0 items-center justify-center rounded-lg px-1" aria-label={`${name} admin — dashboard`}>
+        {logoUrl && !logoWide ? (
+          <img src={logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg border border-sand-200 object-cover" />
+        ) : (
+          <Sparkles className="h-8 w-8 shrink-0 text-brand-600" aria-hidden />
+        )}
+      </Link>
+    );
+  }
   return (
     <Link to="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-lg px-1" aria-label={`${name} admin — dashboard`}>
       {logoUrl ? (
-        <img src={logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-full border border-sand-200 object-cover" />
+        <img src={logoUrl} alt="" className="h-8 w-auto max-w-[168px] shrink-0 object-contain" />
       ) : (
         <Sparkles className="h-8 w-8 shrink-0 text-brand-600" aria-hidden />
       )}
 
-      {!collapsed && (
-        <span className="min-w-0">
-          <span className="block truncate font-brand text-lg font-semibold leading-tight text-ink">{name}</span>
-          <span className="block text-2xs font-semibold uppercase tracking-wider text-ink-muted">Admin</span>
-        </span>
-      )}
+      <span className="min-w-0">
+        {!logoUrl && <span className="block truncate font-brand text-lg font-semibold leading-tight text-ink">{name}</span>}
+        <span className="block text-2xs font-semibold uppercase tracking-wider text-ink-muted">Admin</span>
+      </span>
     </Link>
   );
 }
@@ -281,6 +299,7 @@ export function AdminLayout() {
           </div>
         </main>
       </div>
+      <PageTips />
       <ToastViewport />
       <ConfirmHost />
     </div>

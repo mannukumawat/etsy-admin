@@ -15,7 +15,7 @@ import { ProductStatusBadge, StockBadge } from '@/components/ui/StatusBadges';
 import { usePageMeta, useSettings, useDebounced } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
 import { invalidate, useQuery } from '@/hooks/useQuery';
-import { inventoryApi } from '@/api';
+import { inventoryApi, itemGroupsApi, navLinksApi } from '@/api';
 import { ApiError, errorMessage } from '@/services/api';
 import { categoryService, inventoryService } from '@/services/catalogServices';
 import { settingsService } from '@/services/settingsService';
@@ -456,14 +456,20 @@ function HistoryTable() {
 export default function InventoryPage() {
   usePageMeta('Inventory', [{ label: 'Catalog' }]);
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'history' ? 'history' : 'stock';
-  const list = useListParams(['stock', 'category', 'status'], { sort: 'stock', dir: 'asc', pageSize: 25 });
+  const rawTab = params.get('tab');
+  const tab = rawTab === 'history' ? 'history'
+    : rawTab === 'itemGroup' ? 'itemGroup'
+    : rawTab === 'navLink' ? 'navLink'
+    : 'category';
+  const list = useListParams(['stock', 'category', 'status', 'itemGroup', 'navLink'], { sort: 'stock', dir: 'asc', pageSize: 25 });
   const { data: settings, isLoading: settingsLoading } = useSettings();
   // M-I2: the live threshold drives the list filter, the badges and the Dashboard —
   // it is read from settings here and passed down, never from the seed.
   const threshold = settings?.store.lowStockThreshold ?? 5;
   const { data, isLoading, isFetching, error, refetch } = useQuery(`inventory:list:${list.key}:${threshold}`, () => inventoryService.list(list.query, threshold), { keepPrevious: true });
   const { data: categories } = useQuery('categories', () => categoryService.list());
+  const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
+  const { data: navLinks } = useQuery('nav-links', () => navLinksApi.fetchNavLinks());
   const [adjusting, setAdjusting] = useState<InventoryRow | null>(null);
   // L-I4: bulk adjust selection (page-scoped — changing page or filters clears it,
   // so the bulk modal only ever acts on rows visible here).
@@ -493,7 +499,7 @@ export default function InventoryPage() {
       ),
     },
     { key: 'sku', header: 'SKU', sortKey: 'sku', cell: (r) => <span className="font-mono text-xs">{r.sku}</span> },
-    { key: 'category', header: 'Category', hideBelow: 'lg', cell: (r) => catName.get(r.categoryId) ?? '—' },
+    { key: 'category', header: 'Category', hideBelow: 'lg', cell: (r) => (r.categoryId ? catName.get(r.categoryId) : null) ?? '—' },
     { key: 'status', header: 'Product', hideBelow: 'md', cell: (r) => <ProductStatusBadge status={r.productStatus} /> },
     {
       key: 'stock',
@@ -536,16 +542,16 @@ export default function InventoryPage() {
         className="mb-4"
         label="Inventory views"
         value={tab}
-        // L-I4: switching tabs used to replace the whole query string, wiping the
-        // other tab's filters (and the stock list's). Only the `tab` param changes.
         onChange={(id) => {
           const next = new URLSearchParams(params);
-          if (id === 'history') next.set('tab', 'history');
-          else next.delete('tab');
+          if (id === 'category') next.delete('tab');
+          else next.set('tab', id);
           setParams(next, { replace: true });
         }}
         tabs={[
-          { id: 'stock', label: 'Stock levels' },
+          { id: 'category', label: 'By Category' },
+          { id: 'itemGroup', label: 'By Item Group' },
+          { id: 'navLink', label: 'By Nav Link' },
           { id: 'history', label: 'Adjustment history' },
         ]}
       />
@@ -561,8 +567,11 @@ export default function InventoryPage() {
             searchPlaceholder="Search SKU, product or variant"
             filters={[
               { key: 'stock', label: 'Stock', options: [{ value: 'low', label: `Low (≤ ${threshold})` }, { value: 'out', label: 'Out of stock' }, { value: 'in', label: 'In stock' }] },
-              { key: 'category', label: 'Category', options: (categories ?? []).map((c) => ({ value: c.id, label: c.name.en })) },
               { key: 'status', label: 'Product status', options: [{ value: 'active', label: 'Active' }, { value: 'draft', label: 'Draft' }, { value: 'archived', label: 'Archived' }] },
+              // Show only the group filter relevant to the active tab.
+              ...(tab === 'category' ? [{ key: 'category', label: 'Category', options: (categories ?? []).map((c) => ({ value: c.id, label: c.name.en })) }] : []),
+              ...(tab === 'itemGroup' ? [{ key: 'itemGroup', label: 'Item group', options: (itemGroups ?? []).map((g) => ({ value: g.id, label: g.nameEn })) }] : []),
+              ...(tab === 'navLink' ? [{ key: 'navLink', label: 'Nav link', options: (navLinks ?? []).map((n) => ({ value: n.id, label: n.label.en })) }] : []),
             ]}
             values={list.query.filters}
             onFilter={(k, v) => list.update({ [k]: v })}

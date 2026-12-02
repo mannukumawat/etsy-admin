@@ -47,7 +47,7 @@ function TransactionsPanel({ customerId }: { customerId: string }) {
       {transactions.map((tx: AdminWalletTransaction) => (
         <Card key={tx.id}>
           <div className="flex items-center gap-3 p-4">
-            {tx.amountPaise >= 0
+            {tx.amountMinor >= 0
               ? <ArrowDownLeft className="h-4 w-4 text-emerald-600 shrink-0" />
               : <ArrowUpRight className="h-4 w-4 text-red-500 shrink-0" />}
             <div className="flex-1 min-w-0">
@@ -66,8 +66,8 @@ function TransactionsPanel({ customerId }: { customerId: string }) {
               <p className="text-xs text-ink-muted mt-0.5">{formatDate(tx.createdAt)}</p>
             </div>
             <div className="text-right shrink-0">
-              <p className={`font-semibold text-sm ${tx.amountPaise >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                {tx.amountPaise >= 0 ? '+' : ''}{formatInr(tx.amountPaise)}
+              <p className={`font-semibold text-sm ${tx.amountMinor >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                {tx.amountMinor >= 0 ? '+' : ''}{formatInr(tx.amountMinor)}
               </p>
               <p className="text-xs text-ink-muted">Bal: {formatInr(tx.balanceAfter)}</p>
             </div>
@@ -115,7 +115,7 @@ function TopupsPanel({ customerId }: { customerId: string }) {
               )}
             </div>
             <div className="text-right shrink-0">
-              <p className="font-semibold text-sm text-emerald-700">+{formatInr(topup.amountPaise)}</p>
+              <p className="font-semibold text-sm text-emerald-700">+{formatInr(topup.amountMinor)}</p>
               <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                 topup.status === 'paid'
                   ? 'bg-emerald-50 text-emerald-800'
@@ -168,9 +168,9 @@ function AdjustWalletDialog({ customerId, onClose }: { customerId: string; onClo
     setSaving(true);
     setError(null);
     try {
-      const result = await adjustCustomerWallet(customerId, { direction, amountPaise: paise, note: note.trim() });
+      const result = await adjustCustomerWallet(customerId, { direction, amountMinor: paise, note: note.trim() });
       invalidate('wallet');
-      toast(`Wallet ${direction === 'credit' ? 'credited' : 'debited'} ${formatInr(paise)}. New balance: ${formatInr(result.balancePaise)}.`, 'success');
+      toast(`Wallet ${direction === 'credit' ? 'credited' : 'debited'} ${formatInr(paise)}. New balance: ${formatInr(result.balanceMinor)}.`, 'success');
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -270,7 +270,7 @@ export default function WalletDetailPage() {
           <div>
             <p className="text-sm text-ink-soft">Current Balance</p>
             <p className="text-3xl font-bold text-ink">
-              {formatInr(walletData?.balancePaise ?? 0)}
+              {formatInr(walletData?.balanceMinor ?? 0)}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               Wallet balances are held in INR (top-ups are paid in rupees via Razorpay); the rest of admin is USD-base.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCheck, Inbox, Mail, MailOpen, Trash2 } from 'lucide-react';
+import { Inbox, Mail, MailOpen, Send, Trash2 } from 'lucide-react';
 import { contactsApi, type AdminContact, type ContactStatus } from '@/api';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -34,6 +34,7 @@ function ContactDetailPanel({ contact, onClose }: { contact: AdminContact; onClo
   // the stale value captured when the row was clicked.
   const [currentStatus, setCurrentStatus] = useState<ContactStatus>(contact.status);
   const [note, setNote] = useState(contact.note ?? '');
+  const [reply, setReply] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,6 +70,25 @@ function ContactDetailPanel({ contact, onClose }: { contact: AdminContact; onClo
     }
   };
 
+  const sendReply = async () => {
+    if (reply.trim().length < 2) {
+      setError('Write a reply before sending.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await contactsApi.replyToContact(contact.id, reply.trim());
+      invalidate('contacts');
+      toast(`Reply emailed to ${contact.email}.`, 'success');
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Modal
       open
@@ -83,11 +103,6 @@ function ContactDetailPanel({ contact, onClose }: { contact: AdminContact; onClo
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          {currentStatus !== 'replied' && (
-            <Button variant="outline" size="sm" loading={saving} onClick={() => save('replied')} icon={<CheckCheck className="h-3.5 w-3.5" />}>
-              Mark replied
-            </Button>
-          )}
           <Button size="sm" loading={saving} onClick={() => save()}>Save note</Button>
         </>
       }
@@ -112,6 +127,28 @@ function ContactDetailPanel({ contact, onClose }: { contact: AdminContact; onClo
             placeholder="Private note for your team..."
             className="input min-h-[80px] resize-y py-2"
           />
+        </div>
+        {contact.reply && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">Last emailed reply{contact.repliedAt ? ` · ${formatDate(contact.repliedAt)}` : ''}</p>
+            <p className="whitespace-pre-wrap leading-relaxed text-ink-soft">{contact.reply}</p>
+          </div>
+        )}
+        <div>
+          <label className="mb-1.5 block font-medium text-ink" htmlFor="contact-reply">Email reply</label>
+          <textarea
+            id="contact-reply"
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            rows={6}
+            maxLength={5000}
+            placeholder={`Write a reply to ${contact.name}…`}
+            className="input min-h-[140px] resize-y py-2"
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">Sent to {contact.email} from the configured store mailbox.</p>
+            <Button type="button" size="sm" loading={saving} onClick={() => void sendReply()} icon={<Send className="h-3.5 w-3.5" />}>Send email reply</Button>
+          </div>
         </div>
         {error && <Notice tone="error">{error}</Notice>}
       </div>

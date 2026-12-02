@@ -37,6 +37,10 @@ const StoreSettingsPage = lazy(() => import('@/pages/settings/StoreSettingsPage'
 const ShippingSettingsPage = lazy(() => import('@/pages/settings/ShippingSettingsPage'));
 const TaxSettingsPage = lazy(() => import('@/pages/settings/TaxSettingsPage'));
 const CurrencySettingsPage = lazy(() => import('@/pages/settings/CurrencySettingsPage'));
+const LanguagesSettingsPage = lazy(() => import('@/pages/settings/LanguagesSettingsPage'));
+const RegionsSettingsPage = lazy(() => import('@/pages/settings/RegionsSettingsPage'));
+const LocalizationSettingsPage = lazy(() => import('@/pages/settings/LocalizationSettingsPage'));
+const EmailTemplatesPage = lazy(() => import('@/pages/settings/EmailTemplatesPage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const NotificationsPage = lazy(() => import('@/pages/notifications/NotificationsPage'));
 const WalletDetailPage = lazy(() => import('@/pages/wallet/WalletDetailPage'));
@@ -96,6 +100,10 @@ export const router = createBrowserRouter([
       { path: '/settings/shipping', element: <ShippingSettingsPage /> },
       { path: '/settings/tax', element: <TaxSettingsPage /> },
       { path: '/settings/currencies', element: <CurrencySettingsPage /> },
+      { path: '/settings/languages', element: <LanguagesSettingsPage /> },
+      { path: '/settings/regions', element: <RegionsSettingsPage /> },
+      { path: '/settings/localization', element: <LocalizationSettingsPage /> },
+      { path: '/settings/email-templates', element: <EmailTemplatesPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

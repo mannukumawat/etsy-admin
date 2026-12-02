@@ -104,6 +104,7 @@ export const productService = {
           sort: (query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order',
           dir: query.dir ?? 'desc',
           itemGroup: f.itemGroup,
+          navLink: f.navLink,
           page: query.page ?? 1,
           pageSize: query.pageSize ?? 20,
         })

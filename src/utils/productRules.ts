@@ -73,11 +73,11 @@ export function syncVariants(
   // M-P3: auto-SKUs must stay unique even when two option values share their first
   // 10 characters (skuPart slices labels) or the 40-char cap truncates the tail.
   // Seed with the SKUs that already exist so a generated SKU never clashes with one.
-  const usedSkus = new Set(existing.map((v) => v.sku.trim().toUpperCase()));
+  const usedSkus = new Set(existing.map((v) => v.sku.trim().toUpperCase()).filter(Boolean));
   return optionCombos(options).map((combo) => {
     const key = comboKey(combo, options);
     const found = byKey.get(key);
-    if (found) return { ...found, options: combo };
+    if (found?.sku.trim()) return { ...found, options: combo };
     const values = options.map((o) => combo[o.id]);
     const valueLabels = options.map((o) => skuPart(o.values.find((v) => v.id === combo[o.id])?.label.en ?? combo[o.id]));
     // Full, untruncated label text — the hash input, so labels that share a 10-char
@@ -97,6 +97,9 @@ export function syncVariants(
       }
     }
     usedSkus.add(sku);
+    // The original single/default variant is reused for the first combination.
+    // If it never had an SKU, keep its price/stock/id but supply the generated SKU.
+    if (found) return { ...found, options: combo, sku };
     return {
       id: `${defaults.idPrefix}--${values.join('-') || 'default'}`,
       sku,
@@ -105,6 +108,7 @@ export function syncVariants(
       salePrice: defaults.salePrice,
       stock: 0,
       imageIds: [],
+      isVisible: true,
     };
   });
 }
