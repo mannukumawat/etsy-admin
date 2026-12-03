@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
@@ -22,6 +22,9 @@ import { cn, newId, pluralize } from '@/utils/misc';
 import { formatUsd, toMajor, toMinor } from '@/utils/money';
 
 // Rates are edited in USD major units and stored as USD minor units (the base currency).
+
+const CountryListContext = createContext<Array<{ code: string; name: string }>>(countryOptions());
+const useCountryList = () => useContext(CountryListContext);
 
 const METHODS = [
   { key: 'standard', label: 'Standard', description: 'The default option at checkout.' },
@@ -214,7 +217,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
     setValue(`zones.${index}.countries`, [...(getValues(`zones.${index}.countries`) ?? []), code], { shouldDirty: true, shouldValidate: true });
   };
 
-  const items: ChecklistItem[] = countryOptions().map(({ code, name: label }) => {
+  const items: ChecklistItem[] = useCountryList().map(({ code, name: label }) => {
     const ownerIndex = owner.get(code);
     const elsewhere = ownerIndex !== undefined && ownerIndex !== index;
     return {
@@ -308,7 +311,7 @@ function QuotePreview({ handling, currencies }: { handling: StoreSettings['handl
   const watchedZones = useWatch({ control, name: 'zones' });
   const zones = watchedZones ?? [];
   const message = useWatch({ control, name: 'unsupportedMessage' });
-  const options = countryOptions();
+  const options = useCountryList();
   const [code, setCode] = useState(options[0]?.code ?? '');
   const owner = useMemo(() => ownerMap(watchedZones ?? []), [watchedZones]);
   const zoneIndex = owner.get(code);
@@ -405,7 +408,7 @@ function UnsupportedSection() {
   const { control } = useFormContext<Values>();
   const watchedZones = useWatch({ control, name: 'zones' });
   const covered = useMemo(() => new Set((watchedZones ?? []).flatMap((z) => z.countries)), [watchedZones]);
-  const missing = countryOptions().filter((c) => !covered.has(c.code));
+  const missing = useCountryList().filter((c) => !covered.has(c.code));
 
   return (
     <Card
@@ -472,7 +475,7 @@ function HowItWorks() {
 function Overview() {
   const { control } = useFormContext<Values>();
   const zones = useWatch({ control, name: 'zones' }) ?? [];
-  const total = countryOptions().length;
+  const total = useCountryList().length;
   const covered = new Set(zones.flatMap((z) => z.countries)).size;
   const stats = [
     { label: 'Zones', value: zones.length, tone: 'text-ink' },
@@ -500,6 +503,8 @@ function ShippingForm({ settings }: { settings: Settings }) {
   useUnsavedChangesGuard(isDirty);
   const { fields, append, remove } = useFieldArray<Values, 'zones', 'fieldId'>({ control, name: 'zones', keyName: 'fieldId' });
   const currencies = settings.currencies.currencies;
+  const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
+  const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
 
   const removeZone = async (index: number, name: string) => {
     const ok = await confirmAction({
@@ -527,6 +532,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
   };
 
   return (
+    <CountryListContext.Provider value={filteredCountries}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalidForm)} noValidate className="space-y-5">
         <HowItWorks />
@@ -573,6 +579,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
         <SettingsActionBar dirty={isDirty} saving={isSubmitting} onReset={() => reset()} updatedAt={settings.shipping.updatedAt} />
       </form>
     </FormProvider>
+    </CountryListContext.Provider>
   );
 }
 
