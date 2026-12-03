@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -18,6 +18,9 @@ import type { CurrencyConfig, Settings, TaxSettings } from '@/types';
 import { applyServerErrors, num } from '@/utils/forms';
 import { newId } from '@/utils/misc';
 import { formatUsd, parseMajor } from '@/utils/money';
+
+const TaxCountryListContext = createContext<Array<{ code: string; name: string }>>(countryOptions());
+const useTaxCountryList = () => useContext(TaxCountryListContext);
 
 const rateField = z.number({ invalid_type_error: 'Enter a number.' }).min(0, '0–50%.').max(50, '0–50%.');
 
@@ -70,6 +73,7 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
   // that matches a list entry in a different case is normalised to the list
   // spelling; one that matches nothing is cleared when the country changes.
   const regions = regionOptions(country ?? '');
+  const countryList = useTaxCountryList();
   const prevCountry = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (prevCountry.current === country) return;
@@ -82,7 +86,7 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
   return (
     <li className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_minmax(0,1fr)_auto] sm:items-start">
       <SelectField label="Country" hideLabel={index > 0} required error={err?.country?.message} {...register(`rules.${index}.country`)}>
-        {countryOptions().map((o) => (
+        {countryList.map((o) => (
           <option key={o.code} value={o.code}>
             {o.name}
           </option>
@@ -148,7 +152,7 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
 function TaxPreview({ currencies }: { currencies: CurrencyConfig[] }) {
   const { control } = useFormContext<Values>();
   const [inclusive, defaultRate, rules] = useWatch({ control, name: ['pricesIncludeTax', 'defaultRate', 'rules'] });
-  const options = countryOptions();
+  const options = useTaxCountryList();
   const [country, setCountry] = useState(options[0]?.code ?? '');
   const [region, setRegion] = useState('');
   const [amount, setAmount] = useState('100');
@@ -228,6 +232,8 @@ function TaxForm({ settings }: { settings: Settings }) {
   useUnsavedChangesGuard(isDirty);
   const { fields, append, remove } = useFieldArray<Values, 'rules', 'fieldId'>({ control, name: 'rules', keyName: 'fieldId' });
   const inclusive = useWatch({ control, name: 'pricesIncludeTax' });
+  const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
+  const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
 
   const removeRule = async (index: number) => {
     const name = countryName(form.getValues(`rules.${index}.country`));
@@ -256,6 +262,7 @@ function TaxForm({ settings }: { settings: Settings }) {
   };
 
   return (
+    <TaxCountryListContext.Provider value={filteredCountries}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalidForm)} noValidate className="space-y-5">
         <Card title="How prices are taxed">
@@ -308,7 +315,7 @@ function TaxForm({ settings }: { settings: Settings }) {
           bodyClassName="px-0 py-0 sm:px-0"
         >
           {fields.length === 0 ? (
-            <EmptyState title="No rules yet" body="Every order would use the default rate." action={<Button variant="outline" size="sm" onClick={() => append({ id: newId('tax'), country: countryOptions()[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}>Add rule</Button>} />
+            <EmptyState title="No rules yet" body="Every order would use the default rate." action={<Button variant="outline" size="sm" onClick={() => append({ id: newId('tax'), country: filteredCountries[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}>Add rule</Button>} />
           ) : (
             <div className="overflow-x-auto scrollbar-thin">
               <ul className="min-w-[36rem] divide-y divide-sand-200">
@@ -322,7 +329,7 @@ function TaxForm({ settings }: { settings: Settings }) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => append({ id: newId('tax'), country: countryOptions()[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}
+              onClick={() => append({ id: newId('tax'), country: filteredCountries[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}
               icon={<Plus className="h-4 w-4" aria-hidden />}
             >
               Add rule
@@ -335,6 +342,7 @@ function TaxForm({ settings }: { settings: Settings }) {
         <SettingsActionBar dirty={isDirty} saving={isSubmitting} onReset={() => reset()} updatedAt={settings.tax.updatedAt} />
       </form>
     </FormProvider>
+    </TaxCountryListContext.Provider>
   );
 }
 
