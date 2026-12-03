@@ -92,32 +92,20 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
           </option>
         ))}
       </SelectField>
-      {regions.length ? (
-        <SelectField
-          label="Region"
-          hideLabel={index > 0}
-          aria-label={`Region for ${countryName(country ?? '')}`}
-          error={err?.region?.message}
-          {...register(`rules.${index}.region`)}
-        >
-          <option value="">All regions</option>
-          {regions.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </SelectField>
-      ) : (
-        <TextField
-          label="Region"
-          hideLabel={index > 0}
-          maxLength={60}
-          placeholder="All regions"
-          aria-label={`Region for ${countryName(country ?? '')}`}
-          error={err?.region?.message}
-          {...register(`rules.${index}.region`)}
-        />
-      )}
+      <SelectField
+        label="Region"
+        hideLabel={index > 0}
+        aria-label={`Region for ${countryName(country ?? '')}`}
+        error={err?.region?.message}
+        {...register(`rules.${index}.region`)}
+      >
+        <option value="">All regions</option>
+        {regions.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </SelectField>
       <TextField
         label="Rate"
         hideLabel={index > 0}
