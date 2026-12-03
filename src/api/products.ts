@@ -99,6 +99,10 @@ export function deleteAllProducts(params: AdminProductListParams = {}): Promise<
   return apiClient.delete<{ ok: boolean; deleted: number }>('/api/admin/products/all', { query: { ...params } });
 }
 
+export function deleteSelectedProducts(ids: string[]): Promise<{ ok: boolean; deleted: number }> {
+  return apiClient.post<{ ok: boolean; deleted: number }>('/api/admin/products/delete-selected', { ids });
+}
+
 export interface ImportRowError { row: number; field: string; message: string; }
 
 export interface ImportResult {

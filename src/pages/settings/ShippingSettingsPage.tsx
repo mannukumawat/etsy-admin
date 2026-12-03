@@ -8,6 +8,7 @@ import { SearchableChecklist, type ChecklistItem } from '@/components/settings/C
 import { countryName, countryOptions } from '@/components/settings/countryNames';
 import { CurrencyExamples, onInvalidForm, SettingsActionBar, SettingsGate, SettingsScopeNotice, useUnsavedChangesGuard } from '@/components/settings/SettingsKit';
 import { Button } from '@/components/ui/Button';
+import { Drawer } from '@/components/ui/Dialog';
 import { Badge, Notice } from '@/components/ui/Feedback';
 import { FieldError, SelectField, Switch, TextField } from '@/components/ui/Form';
 import { ContentLangProvider, LocalizedField } from '@/components/ui/LocalizedField';
@@ -200,7 +201,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
   const zoneErrors = errors.zones?.[index];
   const name = zones?.[index]?.name;
   const countries = zones?.[index]?.countries ?? [];
-  const [editing, setEditing] = useState(countries.length === 0);
+  const [editing, setEditing] = useState(false);
   const countriesError = fieldErrorMessage(zoneErrors?.countries);
   const showList = editing || !!countriesError;
   const removeCountry = (code: string) =>
@@ -494,6 +495,66 @@ function Overview() {
   );
 }
 
+function AddZoneDrawer({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (name: string, countries: string[]) => void }) {
+  const { control } = useFormContext<Values>();
+  const countryList = useCountryList();
+  const zones = useWatch({ control, name: 'zones' });
+  const owner = useMemo(() => ownerMap(zones ?? []), [zones]);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [countries, setCountries] = useState<string[]>([]);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    if (!open) { setName(''); setCountries([]); setNameError(''); setSubmitted(false); }
+  }, [open]);
+
+  const items: ChecklistItem[] = countryList.map(({ code, name: label }) => {
+    const ownerIndex = owner.get(code);
+    const elsewhere = ownerIndex !== undefined;
+    return {
+      id: code, label, keywords: code,
+      meta: elsewhere ? `Already in "${zones?.[ownerIndex]?.name || `zone ${ownerIndex + 1}`}"` : code,
+      disabled: elsewhere,
+    };
+  });
+
+  const handleAdd = () => {
+    setSubmitted(true);
+    if (!name.trim()) { setNameError('Zone name is required.'); return; }
+    if (countries.length === 0) return;
+    onAdd(name.trim(), countries);
+  };
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title="New shipping zone"
+      description="Set a name and pick which countries belong to this zone. You can configure rates after adding."
+      footer={
+        <div className="flex gap-2 justify-end">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={handleAdd} disabled={!name.trim() || countries.length === 0} icon={<Plus className="h-4 w-4" aria-hidden />}>Add zone</Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <TextField label="Zone name" required maxLength={60} value={name} onChange={(e) => { setName(e.target.value); setNameError(''); }} error={nameError} />
+        <SearchableChecklist
+          legend="Countries"
+          items={items}
+          value={countries}
+          onChange={setCountries}
+          searchPlaceholder="Search countries"
+          hint="A country belongs to one zone only. Countries already in another zone are locked."
+          error={submitted && countries.length === 0 ? 'Add at least one country.' : undefined}
+        />
+      </div>
+    </Drawer>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 
 function ShippingForm({ settings }: { settings: Settings }) {
@@ -505,6 +566,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
   const currencies = settings.currencies.currencies;
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
+  const [addZoneOpen, setAddZoneOpen] = useState(false);
 
   const removeZone = async (index: number, name: string) => {
     const ok = await confirmAction({
@@ -535,6 +597,14 @@ function ShippingForm({ settings }: { settings: Settings }) {
     <CountryListContext.Provider value={filteredCountries}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalidForm)} noValidate className="space-y-5">
+      <AddZoneDrawer
+        open={addZoneOpen}
+        onClose={() => setAddZoneOpen(false)}
+        onAdd={(name, countries) => {
+          prepend({ ...newZone(), name, countries });
+          setAddZoneOpen(false);
+        }}
+      />
         <HowItWorks />
         <Overview />
 
@@ -550,7 +620,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
               )}
               {/* L-S3: the backend caps zones at 20 — stop at 20 instead of letting
                   the 21st zone fail on save. */}
-              <Button variant="outline" onClick={() => prepend(newZone())} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
+              <Button variant="outline" onClick={() => setAddZoneOpen(true)} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
                 Add zone
               </Button>
               {fields.length >= 20 && <p className="mt-1 text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}

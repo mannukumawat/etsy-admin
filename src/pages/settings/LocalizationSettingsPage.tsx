@@ -155,7 +155,7 @@ export default function LocalizationSettingsPage() {
         description="Each row is one locale — a region with its language and currency. Saving here updates both Regions and Languages automatically. Languages appear in Translations; Regions appear in storefront Preferences."
       />
 
-      <Card title="Locales" icon={<Globe2 className="h-5 w-5" />}>
+      <Card title={<span className="flex items-center gap-2"><Globe2 className="h-5 w-5" /> Locales</span>}>
         {/* Header row */}
         <div className="mb-2 hidden grid-cols-[1fr_1fr_80px_80px_56px] gap-3 px-4 text-2xs font-semibold uppercase tracking-wider text-ink-muted sm:grid">
           <span>Region</span>
@@ -185,7 +185,7 @@ export default function LocalizationSettingsPage() {
               <p className="text-sm font-medium text-ink">{item.currency}</p>
               <Switch
                 checked={item.enabled}
-                onCheckedChange={() => toggle(item.regionCode)}
+                onChange={() => toggle(item.regionCode)}
                 label={item.enabled ? 'On' : 'Off'}
               />
               {PROTECTED_REGIONS.has(item.regionCode) ? (

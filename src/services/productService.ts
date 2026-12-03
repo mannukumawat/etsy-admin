@@ -201,6 +201,16 @@ export const productService = {
     });
   },
 
+  deleteSelected(ids: string[]): Promise<{ ok: boolean; deleted: number }> {
+    if (API_MODE) return productsApi.deleteSelectedProducts(ids);
+    return mockRequest(() => {
+      const idSet = new Set(ids);
+      const deleted = db.products.filter((p) => idSet.has(p.id)).length;
+      db.products = db.products.filter((p) => !idSet.has(p.id));
+      return { ok: true, deleted };
+    });
+  },
+
   /** H7: with a query only the filtered set is deleted. Inventory history is kept
    *  (audit trail, like the server); media files are kept too. */
   deleteAll(query?: ListQuery): Promise<{ ok: boolean; deleted: number }> {

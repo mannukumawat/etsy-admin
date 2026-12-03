@@ -41,6 +41,7 @@ export default function ProductsPage() {
   const [bulkFailures, setBulkFailures] = useState<Array<{ name: string; reason: string }>>([]);
   const [importing, setImporting] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const filtered = list.activeFilters > 0;
   const [importReport, setImportReport] = useState<ImportResult | null>(null);
@@ -117,6 +118,19 @@ export default function ProductsPage() {
       setSelected(new Set());
       setDeleteAllOpen(false);
       setDeleteConfirmText('');
+      refresh();
+      toast(`${res.deleted} product${res.deleted === 1 ? '' : 's'} deleted.`, 'success');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const deleteSelected = async () => {
+    const ids = [...selected];
+    try {
+      const res = await productService.deleteSelected(ids);
+      setSelected(new Set());
+      setDeleteSelectedOpen(false);
       refresh();
       toast(`${res.deleted} product${res.deleted === 1 ? '' : 's'} deleted.`, 'success');
     } catch (e) {
@@ -348,18 +362,13 @@ export default function ProductsPage() {
             <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>
               Clear selection
             </Button>
-            {/* Small fix 14: Delete All moved here from the page header, away from Add
-             *  product. It still deletes the whole catalogue (or the filtered set
-             *  when filters are active), not just the selected rows — the confirm
-             *  dialog says exactly how many, and still needs DELETE typed in. */}
             <Button
               size="xs"
               variant="dangerOutline"
               icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}
-              onClick={() => { setDeleteConfirmText(''); setDeleteAllOpen(true); }}
-              title={filtered ? 'Deletes every product matching the current filters, not just the selected rows.' : 'Deletes every product in the catalogue, not just the selected rows.'}
+              onClick={() => setDeleteSelectedOpen(true)}
             >
-              {filtered ? `Delete filtered (${data?.total ?? '…'})` : 'Delete All'}
+              Delete selected ({selected.size})
             </Button>
           </div>
         )}
@@ -392,6 +401,19 @@ export default function ProductsPage() {
           }
         />
       </div>
+      <ConfirmDialog
+        open={deleteSelectedOpen}
+        onClose={() => setDeleteSelectedOpen(false)}
+        title={`Delete ${selected.size} selected product${selected.size === 1 ? '' : 's'}?`}
+        confirmLabel={`Delete ${selected.size} product${selected.size === 1 ? '' : 's'}`}
+        tone="danger"
+        onConfirm={() => void deleteSelected()}
+      >
+        <p>
+          This permanently deletes the {selected.size} selected product{selected.size === 1 ? '' : 's'} — variants, options, image references and specs included.{' '}
+          Media files are kept, inventory history is kept, and order snapshots are untouched. This cannot be undone.
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={deleteAllOpen}
         onClose={() => setDeleteAllOpen(false)}

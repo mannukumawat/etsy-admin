@@ -35,3 +35,7 @@ export function fetchUiTranslations(query: { q?: string; lang?: ContentLang; sta
 export function saveUiTranslation(key: string, lang: ContentLang, value: string) {
   return apiClient.put<{ ok: true }>('/api/admin/translations/ui', { key, lang, value });
 }
+
+export function autoTranslate(lang: ContentLang) {
+  return apiClient.post<{ ok: true; translated: number; failed: number; skipped: number }>('/api/admin/translations/auto-translate', { lang }, { timeoutMs: 300_000 });
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Languages } from 'lucide-react';
+import { Languages, Wand2 } from 'lucide-react';
 import { translationsApi, type ContentLang, type TranslationRow, settingsApi } from '@/api';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Notice, Skeleton } from '@/components/ui/Feedback';
@@ -8,7 +8,7 @@ import { useDebounced, usePageMeta } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
 import { invalidate, useQuery } from '@/hooks/useQuery';
 import { errorMessage } from '@/services/api';
-import { toast } from '@/store';
+import { confirmAction, toast } from '@/store';
 import { cn } from '@/utils/misc';
 
 /** M-O16: the textarea id used to be `tr-<lang>-<first 20 chars of the source>`, so
@@ -115,6 +115,29 @@ export default function TranslationsPage() {
   const status = f.status ?? 'all';
   const [search, setSearch] = useState(list.query.q ?? '');
   const [scope, setScope] = useState<'content' | 'ui'>('content');
+  const [autoTranslating, setAutoTranslating] = useState(false);
+
+  const handleAutoTranslate = async () => {
+    const missing = data ? data.sourceCount - (data.counts[lang] ?? 0) : 0;
+    if (scope !== 'content') { toast('Auto-translate works for Store content only.', 'error'); return; }
+    const ok = await confirmAction({
+      title: `Auto-translate ${LANGS.find((l) => l.code === lang)?.label ?? lang}?`,
+      body: `${missing} untranslated texts will be translated using Claude AI. Already-translated texts are skipped.`,
+      confirmLabel: 'Translate all',
+      tone: 'primary',
+    });
+    if (!ok) return;
+    setAutoTranslating(true);
+    try {
+      const result = await translationsApi.autoTranslate(lang);
+      invalidate('translations');
+      toast(`Translated ${result.translated} texts${result.failed ? ` (${result.failed} failed)` : ''}.`, result.failed ? 'error' : 'success');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setAutoTranslating(false);
+    }
+  };
   // M-O16: live search — the URL updates as you type (replace) and the request is
   // debounced 300ms, like every other list. (It used to apply only on submit/blur.)
   const q = useDebounced(search, 300);
@@ -166,6 +189,11 @@ export default function TranslationsPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {scope === 'content' && (
+              <Button size="sm" variant="outline" onClick={handleAutoTranslate} loading={autoTranslating} disabled={autoTranslating || !data || data.counts[lang] >= data.sourceCount} icon={<Wand2 className="h-3.5 w-3.5" aria-hidden />}>
+                Auto-translate
+              </Button>
+            )}
             <select value={status} onChange={(e) => list.update({ status: e.target.value })} className="input h-9 w-40 py-1 text-[13px]" aria-label="Show">
               <option value="all">All texts</option>
               <option value="missing">Missing only</option>

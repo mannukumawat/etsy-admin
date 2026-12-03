@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MapPin, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { MapPin, GripVertical, Trash2 } from 'lucide-react';
 import { Card, PageHeader } from '@/components/ui/Page';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Form';
@@ -15,7 +15,7 @@ import { invalidate } from '@/hooks/useQuery';
 const EMPTY_NEW = { code: '', name: '', languageCode: '', currency: '' };
 
 export default function RegionsSettingsPage() {
-  usePageMeta('Regions', [{ label: 'Settings', href: '/settings/store' }, { label: 'Regions' }]);
+  usePageMeta('Regions', [{ label: 'Settings', to: '/settings/store' }, { label: 'Regions' }]);
   const [items, setItems] = useState<RegionItem[]>([]);
   const [saved, setSaved] = useState<RegionItem[]>([]);
   const [loading, setLoading] = useState(true);

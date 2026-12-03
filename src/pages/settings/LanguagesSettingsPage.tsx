@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Languages, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { GripVertical, Plus, Trash2 } from 'lucide-react';
 import { Card, PageHeader } from '@/components/ui/Page';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Form';
@@ -13,7 +13,7 @@ import { errorMessage } from '@/services/api';
 import { invalidate } from '@/hooks/useQuery';
 
 export default function LanguagesSettingsPage() {
-  usePageMeta('Languages', [{ label: 'Settings', href: '/settings/store' }, { label: 'Languages' }]);
+  usePageMeta('Languages', [{ label: 'Settings', to: '/settings/store' }, { label: 'Languages' }]);
   const [items, setItems] = useState<LangItem[]>([]);
   const [saved, setSaved] = useState<LangItem[]>([]);
   const [loading, setLoading] = useState(true);

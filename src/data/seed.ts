@@ -363,6 +363,8 @@ function buildSettings(now: Date): Settings {
       handlingDays: { min: 1, max: 2 },
       maxQtyPerLine: 10,
       lowStockThreshold: 5,
+      refundTax: true,
+      refundShipping: true,
       updatedAt: iso,
     },
     shipping: {
