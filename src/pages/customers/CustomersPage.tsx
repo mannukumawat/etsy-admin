@@ -51,6 +51,30 @@ export default function CustomersPage() {
       align: 'right',
       cell: (c) => <span className="num whitespace-nowrap font-medium">{formatUsd(c.spentUsd)}</span>,
     },
+    {
+      key: 'loginCountry',
+      header: 'Country',
+      hideBelow: 'lg',
+      cell: (c) => c.loginCountry
+        ? <span className="whitespace-nowrap">{c.loginCountry}</span>
+        : <span className="text-ink-faint">—</span>,
+    },
+    {
+      key: 'prefCurrency',
+      header: 'Currency',
+      hideBelow: 'lg',
+      cell: (c) => c.prefCurrency
+        ? <span className="whitespace-nowrap font-mono text-xs">{c.prefCurrency}</span>
+        : <span className="text-ink-faint">—</span>,
+    },
+    {
+      key: 'timezone',
+      header: 'Timezone',
+      hideBelow: 'xl',
+      cell: (c) => c.timezone
+        ? <span className="whitespace-nowrap text-xs text-ink-soft">{c.timezone}</span>
+        : <span className="text-ink-faint">—</span>,
+    },
     { key: 'last', header: 'Last order', sortKey: 'last', hideBelow: 'md', cell: (c) => <span className="whitespace-nowrap text-ink-soft">{formatDate(c.lastOrderAt)}</span> },
     {
       key: 'joined',

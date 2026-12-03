@@ -412,6 +412,10 @@ export interface CustomerSummary {
   email: string;
   phone: string | null;
   createdAt: ISODate | null;
+  timezone: string | null;
+  prefCurrency: string | null;
+  loginCountry: string | null;
+  lastLoginAt: ISODate | null;
   orderCount: number;
   paidOrderCount: number;
   /** Net paid amount converted to USD with each order's own rate snapshot. */
