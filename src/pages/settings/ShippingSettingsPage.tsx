@@ -355,14 +355,14 @@ function QuotePreview({ handling, currencies }: { handling: StoreSettings['handl
             </p>
             <ul className="divide-y divide-sand-200 rounded-lg border border-sand-200">
               {quotes.map((q) => (
-                <li key={q.key} className="flex flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
+                <li key={q.key} className="px-3 py-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
                     <p className="text-[13px] font-medium text-ink">{q.label}</p>
-                    <p className="text-xs text-ink-muted">Arrives in {deliveryWindow(handling, q.rate)}</p>
+                    <p className="shrink-0 text-[13px] font-semibold num">{Number.isFinite(q.rate.rate) ? formatUsd(toMinor(q.rate.rate)) : '—'}</p>
                   </div>
-                  <div className="shrink-0 sm:text-right">
-                    <p className="text-[13px] font-semibold num">{Number.isFinite(q.rate.rate) ? formatUsd(toMinor(q.rate.rate)) : '—'}</p>
-                    <CurrencyExamples usd={toMinor(q.rate.rate)} currencies={currencies} className="sm:text-right" />
+                  <p className="text-xs text-ink-muted">Arrives in {deliveryWindow(handling, q.rate)}</p>
+                  <div className="overflow-hidden">
+                    <CurrencyExamples usd={toMinor(q.rate.rate)} currencies={currencies} />
                   </div>
                 </li>
               ))}

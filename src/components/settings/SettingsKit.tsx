@@ -136,7 +136,7 @@ export function CurrencyExamples({ usd, currencies, label = '≈', className }: 
   const items = convertedExamples(usd, currencies);
   if (!items.length || !Number.isFinite(usd)) return null;
   return (
-    <p className={cn('text-xs text-ink-muted num', className)}>
+    <p className={cn('text-xs text-ink-muted num leading-5 [overflow-wrap:anywhere]', className)}>
       {label}{' '}
       {items.map((i, idx) => (
         <span key={i.code} className="whitespace-nowrap">
