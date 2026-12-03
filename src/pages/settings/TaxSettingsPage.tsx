@@ -6,6 +6,7 @@ import { Calculator, Plus, Receipt, Trash2 } from 'lucide-react';
 import { countryName, countryOptions, regionOptions } from '@/components/settings/countryNames';
 import { CurrencyExamples, onInvalidForm, SettingsActionBar, SettingsGate, SettingsScopeNotice, useUnsavedChangesGuard } from '@/components/settings/SettingsKit';
 import { Button } from '@/components/ui/Button';
+import { Drawer } from '@/components/ui/Dialog';
 import { EmptyState, Notice } from '@/components/ui/Feedback';
 import { SelectField, Switch, TextField } from '@/components/ui/Form';
 import { Card, DefinitionList, PageHeader } from '@/components/ui/Page';
@@ -16,7 +17,7 @@ import { API_MODE } from '@/api';
 import { confirmAction, toast } from '@/store';
 import type { CurrencyConfig, Settings, TaxSettings } from '@/types';
 import { applyServerErrors, num } from '@/utils/forms';
-import { newId } from '@/utils/misc';
+import { cn, newId } from '@/utils/misc';
 import { formatUsd, parseMajor } from '@/utils/money';
 
 const TaxCountryListContext = createContext<Array<{ code: string; name: string }>>(countryOptions());
@@ -57,7 +58,7 @@ function matchRule(rules: Values['rules'], country: string, region: string) {
   return (needle ? inCountry.find((r) => r.region.trim().toLowerCase() === needle) : undefined) ?? inCountry.find((r) => !r.region.trim()) ?? null;
 }
 
-function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
+function RuleRow({ index, onRemove, isNew }: { index: number; onRemove: () => void; isNew: boolean }) {
   const {
     register,
     control,
@@ -73,7 +74,6 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
   // that matches a list entry in a different case is normalised to the list
   // spelling; one that matches nothing is cleared when the country changes.
   const regions = regionOptions(country ?? '');
-  const countryList = useTaxCountryList();
   const prevCountry = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (prevCountry.current === country) return;
@@ -84,17 +84,23 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
   }, [country, region, regions, index, setValue]);
 
   return (
-    <li className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_minmax(0,1fr)_auto] sm:items-start">
-      <SelectField label="Country" hideLabel={index > 0} required error={err?.country?.message} {...register(`rules.${index}.country`)}>
-        {countryList.map((o) => (
-          <option key={o.code} value={o.code}>
-            {o.name}
-          </option>
-        ))}
-      </SelectField>
+    <li
+      id={`tax-rule-${country}`}
+      className={cn(
+        'grid gap-3 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_minmax(0,1fr)_auto] sm:items-start',
+        isNew && 'bg-amber-50/80 ring-2 ring-inset ring-amber-300',
+      )}
+    >
+      <div>
+        <input type="hidden" {...register(`rules.${index}.country`)} />
+        <div className="input flex min-h-10 items-center bg-ivory-50 text-sm font-medium text-ink" aria-label={`Country: ${countryName(country ?? '')}`}>
+          {countryName(country ?? '')}
+        </div>
+        {err?.country?.message && <p className="mt-1 text-xs text-red-700">{err.country.message}</p>}
+      </div>
       <SelectField
         label="Region"
-        hideLabel={index > 0}
+        hideLabel
         aria-label={`Region for ${countryName(country ?? '')}`}
         error={err?.region?.message}
         {...register(`rules.${index}.region`)}
@@ -108,7 +114,7 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
       </SelectField>
       <TextField
         label="Rate"
-        hideLabel={index > 0}
+        hideLabel
         type="number"
         inputMode="decimal"
         min={0}
@@ -121,19 +127,63 @@ function RuleRow({ index, onRemove }: { index: number; onRemove: () => void }) {
       />
       <TextField
         label="Label"
-        hideLabel={index > 0}
+        hideLabel
         maxLength={40}
         placeholder="VAT"
         aria-label={`Label for ${countryName(country ?? '')}`}
         error={err?.label?.message}
         {...register(`rules.${index}.label`)}
       />
-      <div className={index > 0 ? '' : 'sm:mt-[1.6rem]'}>
+      <div>
         <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove the ${countryName(country ?? '')} rule`} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>
           <span className="sm:sr-only">Remove</span>
         </Button>
       </div>
     </li>
+  );
+}
+
+function AddRuleDrawer({
+  open,
+  onClose,
+  countries,
+  onAdd,
+}: {
+  open: boolean;
+  onClose: () => void;
+  countries: Array<{ code: string; name: string }>;
+  onAdd: (country: { code: string; name: string }) => void;
+}) {
+  const [code, setCode] = useState('');
+
+  useEffect(() => {
+    if (open) setCode(countries[0]?.code ?? '');
+  }, [open, countries]);
+
+  const selected = countries.find((country) => country.code === code);
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title="Add tax rule"
+      description="Choose the country this rule applies to. The country is locked after the rule is added."
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => selected && onAdd(selected)} disabled={!selected} icon={<Plus className="h-4 w-4" aria-hidden />}>
+            Add rule
+          </Button>
+        </div>
+      }
+    >
+      <SelectField label="Country" value={code} onChange={(event) => setCode(event.target.value)} required>
+        {countries.map((country) => (
+          <option key={country.code} value={country.code}>{country.name}</option>
+        ))}
+      </SelectField>
+      <p className="mt-2 text-xs text-ink-muted">Countries that already have a rule are not shown.</p>
+    </Drawer>
   );
 }
 
@@ -222,8 +272,20 @@ function TaxForm({ settings }: { settings: Settings }) {
   const inclusive = useWatch({ control, name: 'pricesIncludeTax' });
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
+  const [newRuleId, setNewRuleId] = useState<string | null>(null);
+  const [addRuleOpen, setAddRuleOpen] = useState(false);
   const allUsed = () => new Set((form.getValues('rules') ?? []).map((r) => r.country));
   const allFull = filteredCountries.every((c) => allUsed().has(c.code));
+  const availableCountries = filteredCountries.filter((country) => !allUsed().has(country.code));
+
+  const addRule = (country: { code: string; name: string }) => {
+    const id = newId('tax');
+    prepend({ id, country: country.code, region: '', rate: 0, label: `${country.name} tax` });
+    setNewRuleId(id);
+    setAddRuleOpen(false);
+    toast(`New rule added for ${country.name}.`, 'success');
+    requestAnimationFrame(() => document.getElementById(`tax-rule-${country.code}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
 
   const removeRule = async (index: number) => {
     const name = countryName(form.getValues(`rules.${index}.country`));
@@ -255,6 +317,7 @@ function TaxForm({ settings }: { settings: Settings }) {
     <TaxCountryListContext.Provider value={filteredCountries}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalidForm)} noValidate className="space-y-5">
+        <AddRuleDrawer open={addRuleOpen} onClose={() => setAddRuleOpen(false)} countries={availableCountries} onAdd={addRule} />
         <Card title="How prices are taxed">
           <div className="space-y-4">
             <Controller
@@ -302,31 +365,30 @@ function TaxForm({ settings }: { settings: Settings }) {
             </span>
           }
           description="A region rule wins over a country rule; with neither, the default rate applies."
+          actions={
+            <div className="flex items-center gap-3">
+              {allFull && <span className="hidden text-xs text-ink-muted sm:inline">All countries have a rule</span>}
+              <Button variant="outline" size="sm" onClick={() => setAddRuleOpen(true)} disabled={allFull} icon={<Plus className="h-4 w-4" aria-hidden />}>
+                Add rule
+              </Button>
+            </div>
+          }
           bodyClassName="px-0 py-0 sm:px-0"
         >
-          <div className="border-b border-sand-200 px-4 py-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const used = allUsed();
-                const next = filteredCountries.find((c) => !used.has(c.code))?.code ?? '';
-                if (next) prepend({ id: newId('tax'), country: next, region: '', rate: 0, label: 'Tax' });
-              }}
-              disabled={allFull}
-              icon={<Plus className="h-4 w-4" aria-hidden />}
-            >
-              Add rule
-            </Button>
-            {allFull && <span className="ml-3 text-xs text-ink-muted">All countries already have a rule.</span>}
-          </div>
           {fields.length === 0 ? (
             <EmptyState title="No rules yet" body="Every order would use the default rate." />
           ) : (
             <div className="overflow-x-auto scrollbar-thin">
+              <div className="grid min-w-[36rem] grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_minmax(0,1fr)_auto] gap-3 border-b border-sand-200 bg-sand-50 px-3 py-2 text-2xs font-semibold uppercase tracking-wider text-ink-muted">
+                <span>Country</span>
+                <span>Region</span>
+                <span>Rate</span>
+                <span>Label</span>
+                <span className="w-8" />
+              </div>
               <ul className="min-w-[36rem] divide-y divide-sand-200">
                 {fields.map((field, index) => (
-                  <RuleRow key={field.fieldId} index={index} onRemove={() => void removeRule(index)} />
+                  <RuleRow key={field.fieldId} index={index} isNew={field.id === newRuleId} onRemove={() => void removeRule(index)} />
                 ))}
               </ul>
             </div>

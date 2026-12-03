@@ -3,7 +3,7 @@ import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWa
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
-import { Globe, Info, MapPin, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Globe, Info, MapPin, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
 import { SearchableChecklist, type ChecklistItem } from '@/components/settings/Choices';
 import { countryName, countryOptions } from '@/components/settings/countryNames';
 import { CurrencyExamples, onInvalidForm, SettingsActionBar, SettingsGate, SettingsScopeNotice, useUnsavedChangesGuard } from '@/components/settings/SettingsKit';
@@ -202,6 +202,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
   const name = zones?.[index]?.name;
   const countries = zones?.[index]?.countries ?? [];
   const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(index === 0);
   const countriesError = fieldErrorMessage(zoneErrors?.countries);
   const showList = editing || !!countriesError;
   const removeCountry = (code: string) =>
@@ -233,7 +234,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
         </Button>
       ) : undefined,
     };
-  });
+  }).sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled) || a.label.localeCompare(b.label));
 
   return (
     <Card
@@ -246,10 +247,22 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
       }
       description={`${summarize(zones?.[index]?.standard, 'Standard')}  ·  ${summarize(zones?.[index]?.express, 'Express')}`}
       actions={
-        <Button variant="dangerOutline" size="sm" onClick={onRemove} disabled={zoneCount <= 1} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>
-          Remove
-        </Button>
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            icon={expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden />}
+          >
+            {expanded ? 'Collapse' : 'Edit zone'}
+          </Button>
+          <Button variant="dangerOutline" size="sm" onClick={onRemove} disabled={zoneCount <= 1} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>
+            Remove
+          </Button>
+        </>
       }
+      bodyClassName={expanded ? undefined : 'hidden'}
     >
       <div className="space-y-4">
         <TextField label="Zone name" required maxLength={60} containerClassName="sm:max-w-sm" error={zoneErrors?.name?.message} {...register(`zones.${index}.name`)} />
@@ -517,7 +530,7 @@ function AddZoneDrawer({ open, onClose, onAdd }: { open: boolean; onClose: () =>
       meta: elsewhere ? `Already in "${zones?.[ownerIndex]?.name || `zone ${ownerIndex + 1}`}"` : code,
       disabled: elsewhere,
     };
-  });
+  }).sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled) || a.label.localeCompare(b.label));
 
   const handleAdd = () => {
     setSubmitted(true);
@@ -611,8 +624,15 @@ function ShippingForm({ settings }: { settings: Settings }) {
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 space-y-5">
             <div>
-              <h2 className="mb-1 text-sm font-semibold text-ink">Shipping zones</h2>
-              <p className="mb-3 text-xs text-ink-muted">Each zone is a group of countries with its own rates. At least one zone is required, and at most 20.</p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="mb-1 text-sm font-semibold text-ink">Shipping zones</h2>
+                  <p className="text-xs text-ink-muted">Each zone is a group of countries with its own rates. At least one zone is required, and at most 20.</p>
+                </div>
+                <Button variant="outline" onClick={() => setAddZoneOpen(true)} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
+                  Add zone
+                </Button>
+              </div>
               {/* L-S3: a zones-level error (zero zones, or more than 20) has no field
                   of its own — show it here instead of only as a toast. */}
               {typeof formState.errors.zones?.message === 'string' && (
@@ -620,9 +640,6 @@ function ShippingForm({ settings }: { settings: Settings }) {
               )}
               {/* L-S3: the backend caps zones at 20 — stop at 20 instead of letting
                   the 21st zone fail on save. */}
-              <Button variant="outline" onClick={() => setAddZoneOpen(true)} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
-                Add zone
-              </Button>
               {fields.length >= 20 && <p className="mt-1 text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}
             </div>
             {fields.map((field, index) => (
@@ -640,7 +657,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
             <UnsupportedSection />
           </div>
 
-          <div className="min-w-0 xl:sticky xl:top-4">
+          <div className="min-w-0 xl:sticky xl:top-4 xl:pt-[3.75rem]">
             <QuotePreview handling={settings.store.handlingDays} currencies={currencies} />
           </div>
         </div>

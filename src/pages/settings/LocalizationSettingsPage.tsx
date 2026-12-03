@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Form';
 import { Spinner } from '@/components/ui/Feedback';
 import { SettingsActionBar } from '@/components/settings/SettingsKit';
+import { ConfirmDialog } from '@/components/ui/Dialog';
 import { settingsApi } from '@/api';
 import type { LocaleItem } from '@/api/settings';
-import { COUNTRIES } from '@/data/countries';
+import { LOCALE_DIRECTORY } from '@/data/localeDirectory';
 import { toast } from '@/store';
 import { usePageMeta } from '@/hooks/misc';
 import { errorMessage } from '@/services/api';
@@ -63,7 +64,7 @@ const REGION_DEFAULTS: Record<string, { langCode: string; langName: string; curr
   TR: { langCode: 'tr',    langName: 'Türkçe',         currency: 'TRY' },
 };
 
-const SORTED_COUNTRIES = [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name));
+const SORTED_COUNTRIES = [...LOCALE_DIRECTORY].sort((a, b) => a.name.localeCompare(b.name));
 
 const EMPTY: Omit<LocaleItem, 'position'> = {
   regionCode: '', regionName: '', langCode: '', langName: '', currency: '', enabled: true,
@@ -76,6 +77,7 @@ export default function LocalizationSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [newItem, setNewItem] = useState({ ...EMPTY });
+  const [deleting, setDeleting] = useState<LocaleItem | null>(null);
 
   useEffect(() => {
     settingsApi.fetchLocales()
@@ -88,20 +90,32 @@ export default function LocalizationSettingsPage() {
     setDirty(true);
   };
 
-  const remove = (regionCode: string) => {
-    setItems((prev) => prev.filter((r) => r.regionCode !== regionCode).map((r, i) => ({ ...r, position: i })));
-    setDirty(true);
+  const remove = async () => {
+    if (!deleting) return;
+    const updated = items
+      .filter((item) => item.regionCode !== deleting.regionCode)
+      .map((item, position) => ({ ...item, position }));
+    try {
+      const result = await settingsApi.saveLocales(updated);
+      setItems(result);
+      setDirty(false);
+      setDeleting(null);
+      invalidate('settings');
+      toast(`${deleting.regionName} locale deleted.`, 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
   };
 
   const onRegionSelect = (code: string) => {
-    const country = COUNTRIES.find((c) => c.code === code);
+    const country = LOCALE_DIRECTORY.find((c) => c.code === code);
     const defaults = REGION_DEFAULTS[code];
     setNewItem({
       regionCode: code,
       regionName: country?.name ?? code,
-      langCode: defaults?.langCode ?? '',
-      langName: defaults?.langName ?? '',
-      currency: defaults?.currency ?? '',
+      langCode: defaults?.langCode ?? `en-${code}`,
+      langName: defaults?.langName ?? `English (${code})`,
+      currency: defaults?.currency ?? country?.currency ?? '',
       enabled: true,
     });
   };
@@ -156,8 +170,10 @@ export default function LocalizationSettingsPage() {
       />
 
       <Card title={<span className="flex items-center gap-2"><Globe2 className="h-5 w-5" /> Locales</span>}>
+        <div className="flex flex-col">
+        <div className="overflow-hidden rounded-lg border border-sand-200">
         {/* Header row */}
-        <div className="mb-2 hidden grid-cols-[1fr_1fr_80px_80px_56px] gap-3 px-4 text-2xs font-semibold uppercase tracking-wider text-ink-muted sm:grid">
+        <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.1fr)_90px_150px_32px] gap-5 bg-sand-50 px-4 py-2 text-2xs font-semibold uppercase tracking-wider text-ink-muted sm:grid">
           <span>Region</span>
           <span>Language</span>
           <span>Currency</span>
@@ -165,29 +181,31 @@ export default function LocalizationSettingsPage() {
           <span />
         </div>
 
-        <div className="space-y-2">
+        <div>
           {items.length === 0 && (
             <p className="py-6 text-center text-sm text-ink-muted">No locales yet. Add one below.</p>
           )}
           {items.map((item) => (
             <div
               key={item.regionCode}
-              className="grid grid-cols-1 gap-2 rounded-xl border border-sand-200 px-4 py-3 sm:grid-cols-[1fr_1fr_80px_80px_56px] sm:items-center"
+              className="grid grid-cols-1 gap-1.5 border-t border-sand-200 px-4 py-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1.1fr)_90px_150px_32px] sm:items-center sm:gap-5"
             >
               <div>
-                <p className="font-medium text-ink">{item.regionName}</p>
-                <p className="text-xs text-ink-muted">{item.regionCode}</p>
+                <p className="text-sm font-medium leading-5 text-ink">{item.regionName}</p>
+                <p className="text-xs leading-4 text-ink-muted">{item.regionCode}</p>
               </div>
               <div>
-                <p className="text-sm text-ink">{item.langName}</p>
-                <p className="text-xs text-ink-muted">{item.langCode}</p>
+                <p className="text-sm leading-5 text-ink">{item.langName}</p>
+                <p className="text-xs leading-4 text-ink-muted">{item.langCode}</p>
               </div>
               <p className="text-sm font-medium text-ink">{item.currency}</p>
-              <Switch
-                checked={item.enabled}
-                onChange={() => toggle(item.regionCode)}
-                label={item.enabled ? 'On' : 'Off'}
-              />
+              <div className="flex items-center gap-4">
+                <Switch
+                  checked={item.enabled}
+                  onChange={() => toggle(item.regionCode)}
+                  label={item.enabled ? 'On' : 'Off'}
+                />
+              </div>
               {PROTECTED_REGIONS.has(item.regionCode) ? (
                 <div className="flex h-9 w-9 items-center justify-center" title="Cannot delete — base currency region">
                   <Trash2 className="h-4 w-4 text-sand-200" aria-hidden />
@@ -195,8 +213,9 @@ export default function LocalizationSettingsPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => remove(item.regionCode)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-600"
+                  onClick={() => setDeleting(item)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-600"
+                  aria-label={`Delete ${item.regionName} locale`}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden />
                 </button>
@@ -204,9 +223,10 @@ export default function LocalizationSettingsPage() {
             </div>
           ))}
         </div>
+        </div>
 
         {/* Add new locale form */}
-        <div className="mt-5 rounded-xl border border-dashed border-sand-300 p-4">
+        <div className="order-first mb-5 rounded-xl border border-dashed border-sand-300 p-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Add Locale</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {/* Region dropdown — auto-fills rest */}
@@ -218,9 +238,11 @@ export default function LocalizationSettingsPage() {
                 onChange={(e) => onRegionSelect(e.target.value)}
               >
                 <option value="">Select country…</option>
-                {SORTED_COUNTRIES.map((c) => (
+                {SORTED_COUNTRIES
+                  .filter((country) => !items.some((item) => item.regionCode === country.code))
+                  .map((c) => (
                   <option key={c.code} value={c.code}>{c.name} ({c.code})</option>
-                ))}
+                  ))}
               </select>
             </div>
 
@@ -259,9 +281,48 @@ export default function LocalizationSettingsPage() {
             Add Locale
           </Button>
         </div>
+        </div>
       </Card>
 
       <SettingsActionBar dirty={dirty} saving={saving} onReset={reset} />
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={`Delete ${deleting?.regionName ?? ''} locale?`}
+        confirmLabel="Delete locale"
+        tone="danger"
+        onConfirm={remove}
+      >
+        {deleting && (() => {
+          const languageShared = items.some((item) => item.regionCode !== deleting.regionCode && item.langCode === deleting.langCode);
+          const currencyShared = items.some((item) => item.regionCode !== deleting.regionCode && item.currency === deleting.currency);
+          return (
+            <div className="space-y-3 text-sm text-ink-muted">
+              <p>This takes effect immediately after confirmation.</p>
+              <div>
+                <p className="font-medium text-ink">Will be deleted</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>{deleting.regionName} ({deleting.regionCode}) from Localization and storefront region preferences.</li>
+                  {!languageShared && <li>{deleting.langName} ({deleting.langCode}) from enabled Languages.</li>}
+                  {!currencyShared && deleting.currency !== 'USD' && <li>{deleting.currency} from Currencies.</li>}
+                </ul>
+              </div>
+              {(languageShared || currencyShared) && (
+                <div>
+                  <p className="font-medium text-ink">Will be kept</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5">
+                    {languageShared && <li>{deleting.langName} is used by another locale.</li>}
+                    {currencyShared && <li>{deleting.currency} is used by another locale.</li>}
+                  </ul>
+                </div>
+              )}
+              <p>Existing orders, product content, saved translation memory, and shipping zones are not deleted.</p>
+              {dirty && <p className="font-medium text-amber-700">Other unsaved localization changes on this page will also be saved.</p>}
+            </div>
+          );
+        })()}
+      </ConfirmDialog>
     </form>
   );
 }
