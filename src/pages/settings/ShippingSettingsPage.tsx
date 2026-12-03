@@ -501,7 +501,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
   const { control, handleSubmit, reset, setError, formState } = form;
   const { isDirty, isSubmitting } = formState;
   useUnsavedChangesGuard(isDirty);
-  const { fields, append, remove } = useFieldArray<Values, 'zones', 'fieldId'>({ control, name: 'zones', keyName: 'fieldId' });
+  const { fields, prepend, remove } = useFieldArray<Values, 'zones', 'fieldId'>({ control, name: 'zones', keyName: 'fieldId' });
   const currencies = settings.currencies.currencies;
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
@@ -550,7 +550,7 @@ function ShippingForm({ settings }: { settings: Settings }) {
               )}
               {/* L-S3: the backend caps zones at 20 — stop at 20 instead of letting
                   the 21st zone fail on save. */}
-              <Button variant="outline" onClick={() => append(newZone())} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
+              <Button variant="outline" onClick={() => prepend(newZone())} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
                 Add zone
               </Button>
               {fields.length >= 20 && <p className="mt-1 text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}
