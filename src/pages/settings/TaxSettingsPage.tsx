@@ -230,10 +230,13 @@ function TaxForm({ settings }: { settings: Settings }) {
   const { register, control, handleSubmit, reset, setError, formState } = form;
   const { errors, isDirty, isSubmitting } = formState;
   useUnsavedChangesGuard(isDirty);
-  const { fields, append, remove } = useFieldArray<Values, 'rules', 'fieldId'>({ control, name: 'rules', keyName: 'fieldId' });
+  const { fields, prepend, remove } = useFieldArray<Values, 'rules', 'fieldId'>({ control, name: 'rules', keyName: 'fieldId' });
   const inclusive = useWatch({ control, name: 'pricesIncludeTax' });
+  const allRules = useWatch({ control, name: 'rules' }) ?? [];
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
+  const usedCountries = new Set(allRules.map((r) => r.country));
+  const nextCountry = filteredCountries.find((c) => !usedCountries.has(c.code))?.code ?? filteredCountries[0]?.code ?? '';
 
   const removeRule = async (index: number) => {
     const name = countryName(form.getValues(`rules.${index}.country`));
@@ -318,11 +321,13 @@ function TaxForm({ settings }: { settings: Settings }) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => append({ id: newId('tax'), country: filteredCountries[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}
+              onClick={() => prepend({ id: newId('tax'), country: nextCountry, region: '', rate: 0, label: 'Tax' })}
+              disabled={!nextCountry}
               icon={<Plus className="h-4 w-4" aria-hidden />}
             >
               Add rule
             </Button>
+            {!nextCountry && <span className="ml-3 text-xs text-ink-muted">All countries already have a rule.</span>}
           </div>
           {fields.length === 0 ? (
             <EmptyState title="No rules yet" body="Every order would use the default rate." />
