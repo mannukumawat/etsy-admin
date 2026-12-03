@@ -548,6 +548,12 @@ function ShippingForm({ settings }: { settings: Settings }) {
               {typeof formState.errors.zones?.message === 'string' && (
                 <p className="mb-3 text-[13px] font-medium text-red-700" role="alert">{formState.errors.zones.message}</p>
               )}
+              {/* L-S3: the backend caps zones at 20 — stop at 20 instead of letting
+                  the 21st zone fail on save. */}
+              <Button variant="outline" onClick={() => append(newZone())} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
+                Add zone
+              </Button>
+              {fields.length >= 20 && <p className="mt-1 text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}
             </div>
             {fields.map((field, index) => (
               <ZoneCard
@@ -559,13 +565,6 @@ function ShippingForm({ settings }: { settings: Settings }) {
                 onRemove={() => void removeZone(index, form.getValues(`zones.${index}.name`))}
               />
             ))}
-
-            {/* L-S3: the backend caps zones at 20 — stop at 20 instead of letting
-                the 21st zone fail on save. */}
-            <Button variant="outline" onClick={() => append(newZone())} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
-              Add zone
-            </Button>
-            {fields.length >= 20 && <p className="text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}
 
             <FreeShippingSection />
             <UnsupportedSection />

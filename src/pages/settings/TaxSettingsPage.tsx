@@ -314,18 +314,7 @@ function TaxForm({ settings }: { settings: Settings }) {
           description="A region rule wins over a country rule; with neither, the default rate applies."
           bodyClassName="px-0 py-0 sm:px-0"
         >
-          {fields.length === 0 ? (
-            <EmptyState title="No rules yet" body="Every order would use the default rate." action={<Button variant="outline" size="sm" onClick={() => append({ id: newId('tax'), country: filteredCountries[0]?.code ?? '', region: '', rate: 0, label: 'Tax' })}>Add rule</Button>} />
-          ) : (
-            <div className="overflow-x-auto scrollbar-thin">
-              <ul className="min-w-[36rem] divide-y divide-sand-200">
-                {fields.map((field, index) => (
-                  <RuleRow key={field.fieldId} index={index} onRemove={() => void removeRule(index)} />
-                ))}
-              </ul>
-            </div>
-          )}
-          <div className="border-t border-sand-200 px-4 py-3">
+          <div className="border-b border-sand-200 px-4 py-3">
             <Button
               variant="outline"
               size="sm"
@@ -335,6 +324,17 @@ function TaxForm({ settings }: { settings: Settings }) {
               Add rule
             </Button>
           </div>
+          {fields.length === 0 ? (
+            <EmptyState title="No rules yet" body="Every order would use the default rate." />
+          ) : (
+            <div className="overflow-x-auto scrollbar-thin">
+              <ul className="min-w-[36rem] divide-y divide-sand-200">
+                {fields.map((field, index) => (
+                  <RuleRow key={field.fieldId} index={index} onRemove={() => void removeRule(index)} />
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
 
         <TaxPreview currencies={settings.currencies.currencies} />
