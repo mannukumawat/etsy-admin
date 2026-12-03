@@ -232,11 +232,10 @@ function TaxForm({ settings }: { settings: Settings }) {
   useUnsavedChangesGuard(isDirty);
   const { fields, prepend, remove } = useFieldArray<Values, 'rules', 'fieldId'>({ control, name: 'rules', keyName: 'fieldId' });
   const inclusive = useWatch({ control, name: 'pricesIncludeTax' });
-  const allRules = useWatch({ control, name: 'rules' }) ?? [];
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
-  const usedCountries = new Set(allRules.map((r) => r.country));
-  const nextCountry = filteredCountries.find((c) => !usedCountries.has(c.code))?.code ?? filteredCountries[0]?.code ?? '';
+  const allUsed = () => new Set((form.getValues('rules') ?? []).map((r) => r.country));
+  const allFull = filteredCountries.every((c) => allUsed().has(c.code));
 
   const removeRule = async (index: number) => {
     const name = countryName(form.getValues(`rules.${index}.country`));
@@ -321,13 +320,17 @@ function TaxForm({ settings }: { settings: Settings }) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => prepend({ id: newId('tax'), country: nextCountry, region: '', rate: 0, label: 'Tax' })}
-              disabled={!nextCountry}
+              onClick={() => {
+                const used = allUsed();
+                const next = filteredCountries.find((c) => !used.has(c.code))?.code ?? '';
+                if (next) prepend({ id: newId('tax'), country: next, region: '', rate: 0, label: 'Tax' });
+              }}
+              disabled={allFull}
               icon={<Plus className="h-4 w-4" aria-hidden />}
             >
               Add rule
             </Button>
-            {!nextCountry && <span className="ml-3 text-xs text-ink-muted">All countries already have a rule.</span>}
+            {allFull && <span className="ml-3 text-xs text-ink-muted">All countries already have a rule.</span>}
           </div>
           {fields.length === 0 ? (
             <EmptyState title="No rules yet" body="Every order would use the default rate." />
