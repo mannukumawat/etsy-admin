@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Ban, Banknote, ExternalLink, Mail, Package, PackageCheck, PackageOpen, PackageX, Pencil, Phone, Truck, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, Check, ChevronDown, ExternalLink, Mail, Package, PackageCheck, PackageOpen, PackageX, Pencil, Phone, Truck, Undo2 } from 'lucide-react';
 import { AddNoteForm } from '@/components/orders/AddNoteForm';
 import { CancelOrderDialog } from '@/components/orders/CancelOrderDialog';
 import { CustomerKindBadge } from '@/components/orders/CustomerKindBadge';
@@ -10,6 +10,7 @@ import { TrackingDialog } from '@/components/orders/TrackingDialog';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Badge, EmptyState, ErrorState, Notice, Skeleton } from '@/components/ui/Feedback';
 import { Card, DefinitionList, PageHeader } from '@/components/ui/Page';
+import { Menu, type MenuItem } from '@/components/ui/Menu';
 import { FulfilmentBadge, PaymentBadge } from '@/components/ui/StatusBadges';
 import { usePageMeta } from '@/hooks/misc';
 import { useQuery } from '@/hooks/useQuery';
@@ -32,6 +33,47 @@ const NO_NOTIFY = API_MODE
 
 type DialogKind = 'ship' | 'tracking' | 'cancel' | 'refund' | null;
 type BusyKind = 'processing' | 'delivered' | 'paid' | 'verify' | 'restock' | null;
+
+const FULFILMENT_STEPS = [
+  { id: 'unfulfilled', label: 'Order received' },
+  { id: 'processing', label: 'Processing' },
+  { id: 'shipped', label: 'Shipped' },
+  { id: 'delivered', label: 'Delivered' },
+] as const;
+
+function FulfilmentProgress({ status }: { status: Order['fulfilment']['status'] }) {
+  if (status === 'cancelled') {
+    return <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">Order cancelled</div>;
+  }
+  const current = Math.max(0, FULFILMENT_STEPS.findIndex((step) => step.id === status));
+  return (
+    <section className="card mb-5 px-4 py-4 sm:px-5" aria-label="Fulfilment progress">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Fulfilment progress</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">Next: {current < FULFILMENT_STEPS.length - 1 ? FULFILMENT_STEPS[current + 1].label : 'Order complete'}</p>
+        </div>
+        <FulfilmentBadge status={status} />
+      </div>
+      <ol className="grid grid-cols-4" aria-label={`Current status: ${FULFILMENT_STEPS[current].label}`}>
+        {FULFILMENT_STEPS.map((step, index) => {
+          const done = index < current;
+          const active = index === current;
+          return (
+            <li key={step.id} className="relative min-w-0 text-center">
+              {index > 0 && <span className={cn('absolute left-0 right-1/2 top-3 h-0.5', index <= current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              {index < FULFILMENT_STEPS.length - 1 && <span className={cn('absolute left-1/2 right-0 top-3 h-0.5', index < current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              <span className={cn('relative mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 bg-white', done || active ? 'border-brand-600 text-brand-700' : 'border-sand-300 text-ink-faint')}>
+                {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span className="text-[10px] font-semibold">{index + 1}</span>}
+              </span>
+              <span className={cn('mt-1.5 block truncate px-1 text-[11px] sm:text-xs', active ? 'font-semibold text-ink' : 'text-ink-muted')}>{step.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
 
 function TotalsRow({ label, sub, value, strong, className }: { label: ReactNode; sub?: ReactNode; value: ReactNode; strong?: boolean; className?: string }) {
   return (
@@ -512,10 +554,11 @@ export default function OrderDetailPage() {
   };
 
   const actions: ReactNode[] = [];
+  const secondaryActions: MenuItem[] = [];
   if (next === 'processing')
     actions.push(
       <Button key="next" icon={<PackageOpen className="h-4 w-4" aria-hidden />} loading={busy === 'processing'} disabled={!!busy} onClick={() => void advance('processing')}>
-        Mark as processing
+        Start processing
       </Button>,
     );
   if (next === 'shipped')
@@ -537,16 +580,17 @@ export default function OrderDetailPage() {
       </Button>,
     );
   if (refundable > 0)
-    actions.push(
-      <Button key="refund" variant="outline" icon={<Undo2 className="h-4 w-4" aria-hidden />} disabled={!!busy} onClick={() => setDialog('refund')}>
-        Refund…
-      </Button>,
-    );
+    secondaryActions.push({ label: 'Issue refund', icon: <Undo2 className="h-4 w-4" aria-hidden />, disabled: !!busy, onSelect: () => setDialog('refund') });
   if (cancelBlock === null)
+    secondaryActions.push({ label: 'Cancel order', icon: <Ban className="h-4 w-4" aria-hidden />, danger: true, disabled: !!busy, onSelect: () => setDialog('cancel') });
+  if (secondaryActions.length)
     actions.push(
-      <Button key="cancel" variant="dangerOutline" icon={<Ban className="h-4 w-4" aria-hidden />} disabled={!!busy} onClick={() => setDialog('cancel')}>
-        Cancel order…
-      </Button>,
+      <Menu
+        key="more"
+        label="More order actions"
+        items={secondaryActions}
+        trigger={<span className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-sand-300 bg-white px-4 text-sm font-medium text-ink">More actions <ChevronDown className="h-4 w-4" aria-hidden /></span>}
+      />,
     );
 
   return (
@@ -571,6 +615,8 @@ export default function OrderDetailPage() {
         }
         actions={actions.length ? actions : undefined}
       />
+
+      <FulfilmentProgress status={ful} />
 
       <div className="mb-5 space-y-2">
         {open && pay === 'unpaid' && (
@@ -605,7 +651,9 @@ export default function OrderDetailPage() {
           </Notice>
         )}
         {(ful === 'shipped' || ful === 'delivered') && cancelBlock && <p className="text-xs text-ink-muted">{cancelBlock}</p>}
-        <Notice tone="info">Status changes here don’t notify the customer (email/SMS not configured). The storefront is a separate app and requires a page refresh to reflect changes.</Notice>
+        <Notice tone="info" title="Customer notifications are off">
+          Status changes are saved, but customers are not emailed or texted yet. The storefront reflects changes after refresh.
+        </Notice>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">

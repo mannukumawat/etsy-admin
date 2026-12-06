@@ -26,6 +26,8 @@ export interface AdminExchange {
   customerNote: string | null;
   status: ExchangeStatus;
   priceDifference: number;
+  currency?: string | null;
+  amountDue?: number;
   exchangeWindowDays: number;
   replacementCarrier: string | null;
   replacementTracking: string | null;

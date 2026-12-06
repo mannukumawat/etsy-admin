@@ -119,8 +119,9 @@ export function priceRange(variants: Pick<ProductVariant, 'price' | 'salePrice'>
   return { min: Math.min(...prices), max: Math.max(...prices) };
 }
 
-export function totalStock(p: Pick<Product, 'variants'>): number {
-  return p.variants.reduce((s, v) => s + v.stock, 0);
+export function totalStock(p: Pick<Product, 'variants' | 'stock'>): number {
+  // Live data: one shared pool on the product. Legacy mock data only has per-variant numbers.
+  return p.stock ?? p.variants.reduce((s, v) => s + v.stock, 0);
 }
 
 interface RuleContext {
@@ -183,6 +184,8 @@ export function validateProduct(p: ProductInput, ctx: RuleContext): Issue[] {
   });
 
   // Variants
+  if (p.stock !== undefined && (!Number.isInteger(p.stock) || p.stock < 0)) add('stock', 'Stock must be a whole number, 0 or more.');
+  else if ((p.stock ?? 0) > MAX_STOCK_PER_VARIANT) add('stock', `Stock cannot be above ${MAX_STOCK_PER_VARIANT.toLocaleString('en-US')}.`);
   if (p.variants.length === 0) add('variants', 'At least one variant is required.');
   const expected = new Set(optionCombos(p.options).map((c) => comboKey(c, p.options)));
   const seenCombos = new Map<string, number>();
@@ -208,8 +211,6 @@ export function validateProduct(p: ProductInput, ctx: RuleContext): Issue[] {
       if (v.salePrice <= 0) add(`variants.${i}.salePrice`, 'Sale price must be above zero, or empty.');
       else if (v.salePrice >= v.price) add(`variants.${i}.salePrice`, 'Sale price must be lower than the price.');
     }
-    if (!Number.isInteger(v.stock) || v.stock < 0) add(`variants.${i}.stock`, 'Stock must be a whole number, 0 or more.');
-    else if (v.stock > MAX_STOCK_PER_VARIANT) add(`variants.${i}.stock`, `Stock cannot be above ${MAX_STOCK_PER_VARIANT.toLocaleString('en-US')}.`);
     if (v.imageIds.some((id) => !imageIds.has(id))) add(`variants.${i}.imageIds`, 'Variant images must be chosen from the product images.');
   });
   if (p.options.length && seenCombos.size < expected.size) add('variants', 'Some option combinations have no variant. Regenerate variants.');

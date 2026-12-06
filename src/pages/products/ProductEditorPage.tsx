@@ -63,6 +63,7 @@ const schema = z.object({
       }),
     )
     .max(3, 'Use at most 3 options.'),
+  stock: z.number({ invalid_type_error: 'Enter a quantity.' }).int('Use a whole number.').min(0, 'Cannot be negative.'),
   variants: z
     .array(
       z.object({
@@ -71,7 +72,7 @@ const schema = z.object({
         options: z.record(z.string()),
         price: money,
         salePrice: optionalMoney,
-        stock: z.number({ invalid_type_error: 'Enter a quantity.' }).int('Use a whole number.').min(0, 'Cannot be negative.'),
+        stock: z.number(),
         imageIds: z.array(z.string()),
         isVisible: z.boolean(),
         isNew: z.boolean(),
@@ -98,7 +99,7 @@ const L = () => ({ en: '' });
 function blankForm(): ProductForm {
   return {
     name: L(), shortDescription: L(), description: L(), materials: L(), care: L(),
-    slug: '', categoryId: '', itemGroupId: null, navLinkId: null, collectionId: null, barcode: '', costPrice: null, tagsText: '', basePrice: 0, baseSalePrice: null, images: [], options: [],
+    slug: '', categoryId: '', itemGroupId: null, navLinkId: null, collectionId: null, barcode: '', costPrice: null, tagsText: '', basePrice: 0, baseSalePrice: null, stock: 0, images: [], options: [],
     variants: [{ id: newId('var'), sku: '', options: {}, price: 0, salePrice: null, stock: 0, imageIds: [], isVisible: true, isNew: true }],
     weight: { value: null, unit: 'g' }, dimensions: { length: null, width: null, height: null, unit: 'cm' }, specs: [],
     returnsAllowed: true, exchangeAllowed: true, returnDays: 30,
@@ -110,7 +111,7 @@ function toForm(p: Product): ProductForm {
   return {
     name: p.name, shortDescription: p.shortDescription, description: p.description, materials: p.materials, care: p.care,
     slug: p.slug, categoryId: p.categoryId, itemGroupId: p.itemGroupId ?? null, navLinkId: p.navLinkId ?? null, collectionId: p.collectionId ?? null, barcode: p.barcode ?? '', costPrice: p.costPrice === null || p.costPrice === undefined ? null : toMajor(p.costPrice), tagsText: p.tags.join(', '),
-    basePrice: toMajor(p.basePrice), baseSalePrice: p.baseSalePrice === null ? null : toMajor(p.baseSalePrice),
+    basePrice: toMajor(p.basePrice), baseSalePrice: p.baseSalePrice === null ? null : toMajor(p.baseSalePrice), stock: p.stock ?? p.variants.reduce((s, v) => s + v.stock, 0),
     images: p.images, options: p.options,
     variants: p.variants.map((v) => ({ ...v, price: toMajor(v.price), salePrice: v.salePrice === null ? null : toMajor(v.salePrice), isVisible: v.isVisible ?? true, isNew: false })),
     weight: p.weight, dimensions: p.dimensions, specs: p.specs,
@@ -125,7 +126,7 @@ function fromForm(v: ProductForm): ProductInput {
     name: v.name, shortDescription: v.shortDescription, description: v.description, materials: v.materials, care: v.care,
     slug: v.slug.trim(), categoryId: v.categoryId?.trim() || null, itemGroupId: v.itemGroupId?.trim() ? v.itemGroupId.trim() : null, navLinkId: v.navLinkId?.trim() ? v.navLinkId.trim() : null, collectionId: v.collectionId?.trim() ? v.collectionId.trim() : null, barcode: v.barcode.trim() ? v.barcode.trim() : null, costPrice: v.costPrice === null ? null : toMinor(v.costPrice),
     tags: v.tagsText.split(',').map((t) => t.trim()).filter(Boolean),
-    basePrice: toMinor(v.basePrice), baseSalePrice: v.baseSalePrice === null ? null : toMinor(v.baseSalePrice),
+    basePrice: toMinor(v.basePrice), baseSalePrice: v.baseSalePrice === null ? null : toMinor(v.baseSalePrice), stock: v.stock,
     images: v.images, options: v.options,
     variants: v.variants.map(({ isNew: _n, ...x }) => ({
       ...x,
@@ -333,22 +334,15 @@ function ImagesSection() {
 }
 
 const PRESET_OPTIONS: { label: string; type: 'button' | 'swatch' }[] = [
-  { label: 'Colour',            type: 'swatch'  },
+  { label: 'Width',             type: 'button'  },
+  { label: 'Length',            type: 'button'  },
+  { label: 'Diameter',          type: 'button'  },
+  { label: 'Non-slip backing',  type: 'button'  },
+  { label: 'Pattern',           type: 'button'  },
+  { label: 'Type',              type: 'button'  },
   { label: 'Primary colour',    type: 'swatch'  },
   { label: 'Secondary colour',  type: 'swatch'  },
-  { label: 'Size',              type: 'button'  },
-  { label: 'Length',            type: 'button'  },
-  { label: 'Width',             type: 'button'  },
-  { label: 'Height',            type: 'button'  },
-  { label: 'Diameter',          type: 'button'  },
-  { label: 'Weight',            type: 'button'  },
   { label: 'Pile height',       type: 'button'  },
-  { label: 'Material',          type: 'button'  },
-  { label: 'Pattern',           type: 'button'  },
-  { label: 'Style',             type: 'button'  },
-  { label: 'Non-slip backing',  type: 'button'  },
-  { label: 'Finish',            type: 'button'  },
-  { label: 'Tips',              type: 'button'  },
 ];
 
 const DIMENSION_OPTION_NAMES = new Set(['size', 'length', 'width', 'height', 'diameter', 'pile height']);
@@ -529,6 +523,11 @@ function VariationEditorModal({
 }
 
 function OptionPickerModal({ open, onClose, onSelect, usedNames }: { open: boolean; onClose: () => void; onSelect: (name: string, type: 'button' | 'swatch') => void; usedNames: Set<string> }) {
+  // A product uses presets OR custom variations, never both.
+  const presetNames = new Set(PRESET_OPTIONS.map((p) => p.label.trim().toLowerCase()));
+  const usedList = [...usedNames];
+  const hasPreset = usedList.some((n) => presetNames.has(n));
+  const hasCustom = usedList.some((n) => !presetNames.has(n));
   return (
     <Modal
       open={open}
@@ -541,13 +540,13 @@ function OptionPickerModal({ open, onClose, onSelect, usedNames }: { open: boole
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {PRESET_OPTIONS.map((p) => {
             const used = usedNames.has(p.label.trim().toLowerCase());
-            const unavailable = used;
+            const unavailable = used || hasCustom;
             return (
               <button
                 key={p.label}
                 type="button"
                 disabled={unavailable}
-                title={used ? `${p.label} is already added.` : undefined}
+                title={used ? `${p.label} is already added.` : hasCustom ? 'This product uses custom variations. Remove them to use presets.' : undefined}
                 onClick={() => { onSelect(p.label, p.type); onClose(); }}
                 className={cn(
                   'rounded-lg border px-3 py-2.5 text-left text-[13px] font-medium transition-colors',
@@ -556,7 +555,7 @@ function OptionPickerModal({ open, onClose, onSelect, usedNames }: { open: boole
                     : 'border-sand-200 bg-white text-ink hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700',
                 )}
               >
-                {p.label}{unavailable && <span className="ml-1 text-[10px] no-underline">Added</span>}
+                {p.label}{used && <span className="ml-1 text-[10px] no-underline">Added</span>}
               </button>
             );
           })}
@@ -564,8 +563,10 @@ function OptionPickerModal({ open, onClose, onSelect, usedNames }: { open: boole
         <div className="border-t border-sand-200 pt-4">
           <button
             type="button"
+            disabled={hasPreset}
+            title={hasPreset ? 'This product uses preset variations. Remove them to create your own.' : undefined}
             onClick={() => { onSelect('', 'button'); onClose(); }}
-            className="w-full rounded-lg border-2 border-dashed border-sand-300 px-4 py-3 text-[13px] font-medium text-ink-muted hover:border-brand-400 hover:text-brand-700 transition-colors"
+            className="w-full rounded-lg border-2 border-dashed border-sand-300 px-4 py-3 text-[13px] font-medium text-ink-muted transition-colors enabled:hover:border-brand-400 enabled:hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             + Create your own
           </button>
@@ -640,7 +641,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
   const [variantFilter, setVariantFilter] = useState('');
   const [bulkPrice, setBulkPrice] = useState('');
   const [bulkSale, setBulkSale] = useState('');
-  const [bulkStock, setBulkStock] = useState('');
 
   const rowId = (i: number) => watchedVariants[i]?.id ?? variants.fields[i].id;
   const filteredIndexes = variants.fields
@@ -671,14 +671,13 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
       return next;
     });
 
-  const applyBulkValue = (field: 'price' | 'salePrice' | 'stock', raw: string | null) => {
+  const applyBulkValue = (field: 'price' | 'salePrice', raw: string | null) => {
     const value = raw === null || raw === '' ? null : Number(raw);
     if (field !== 'salePrice' && (value === null || Number.isNaN(value))) return;
     selectedIndexes.forEach((i) => {
       const opts = { shouldDirty: true, shouldValidate: formState.isSubmitted } as const;
       if (field === 'price') setValue(`variants.${i}.price`, value ?? 0, opts);
-      else if (field === 'salePrice') setValue(`variants.${i}.salePrice`, value, opts);
-      else if (watchedVariants[i]?.isNew ?? variants.fields[i].isNew) setValue(`variants.${i}.stock`, value ?? 0, opts);
+      else setValue(`variants.${i}.salePrice`, value, opts);
     });
   };
   const applyBulkVisibility = (visible: boolean) =>
@@ -689,7 +688,7 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
   return (
     <Card
       title="Options & variants"
-      description="Options (such as colour or size) generate one variant per combination. Each variant has its own SKU, price and stock."
+      description="Options (such as colour or size) generate one variant per combination. Each variant has its own SKU and price. Stock is one pool shared by all variants (set it in Pricing & Delivery)."
       actions={
         (
           <Button
@@ -714,7 +713,7 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
 
         {outOfSync && (
           <Notice tone="warning" role="status" title="Variants need updating" action={<Button size="xs" onClick={regenerate} icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}>Update variants</Button>}>
-            The options changed. Update variants to match every combination. Existing variants keep their SKU, prices and stock.
+            The options changed. Update variants to match every combination. Existing variants keep their SKU and prices.
           </Notice>
         )}
         {rootError && <p className="text-[13px] text-red-700">{rootError}</p>}
@@ -745,8 +744,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
             <input type="number" step="0.01" min={0} value={bulkSale} onChange={(e) => setBulkSale(e.target.value)} placeholder="Sale price" aria-label="Bulk sale price in USD" className="input h-8 w-28 py-1" />
             <Button size="xs" variant="outline" disabled={bulkSale.trim() === ''} onClick={() => applyBulkValue('salePrice', bulkSale)}>Set sale price</Button>
             <Button size="xs" variant="outline" onClick={() => applyBulkValue('salePrice', null)}>Clear sale price</Button>
-            <input type="number" step={1} min={0} value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} placeholder="Stock" aria-label="Bulk initial stock for new variants" className="input h-8 w-24 py-1" />
-            <Button size="xs" variant="outline" disabled={bulkStock.trim() === ''} onClick={() => applyBulkValue('stock', bulkStock)}>Set stock (new only)</Button>
             <Button size="xs" variant="outline" onClick={() => applyBulkVisibility(true)}>Show</Button>
             <Button size="xs" variant="outline" onClick={() => applyBulkVisibility(false)}>Hide</Button>
             <Button size="xs" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
@@ -773,7 +770,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
                 <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">SKU</th>
                 <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Price (USD)</th>
                 <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Sale price</th>
-                <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Stock</th>
                 <th scope="col" className="px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Visible</th>
               </tr>
             </thead>
@@ -828,19 +824,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
                         <input aria-label={`Sale price for ${label}`} type="number" step="0.01" min={0} aria-invalid={errs?.salePrice?.message ? true : undefined} className="input w-32 py-1.5" {...register(`variants.${i}.salePrice`, { setValueAs: numOrNull })} />
                         {errs?.salePrice?.message && <p className="mt-1 text-xs text-red-700">{errs.salePrice.message}</p>}
                       </td>
-                      <td className="px-2 py-2.5">
-                        {isNew ? (
-                          <>
-                            <input aria-label={`Initial stock for ${label}`} type="number" step={1} min={0} aria-invalid={errs?.stock?.message ? true : undefined} className="input w-24 py-1.5" {...register(`variants.${i}.stock`, { setValueAs: num })} />
-                            {errs?.stock?.message && <p className="mt-1 text-xs text-red-700">{errs.stock.message}</p>}
-                          </>
-                        ) : (
-                          <p className="flex items-center gap-2 whitespace-nowrap text-sm">
-                            <strong className="num">{v?.stock}</strong>
-                            <Link to={`/inventory?q=${encodeURIComponent(v?.sku ?? '')}`} className="link text-xs">Adjust</Link>
-                          </p>
-                        )}
-                      </td>
                       <td className="px-2 py-2.5 text-right">
                         <Controller
                           control={control}
@@ -882,10 +865,10 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
         tone="danger"
         onConfirm={() => { pendingSync?.apply(); setPendingSync(null); }}
       >
-        <p className="text-sm text-ink-soft">These combinations no longer exist, so their variants will be removed when you save (stock is lost with them):</p>
+        <p className="text-sm text-ink-soft">These combinations no longer exist, so their variants will be removed when you save:</p>
         <ul className="mt-2 list-disc pl-5 text-sm">
           {pendingSync?.removed.map((r) => (
-            <li key={r.sku}><span className="font-mono">{r.sku}</span> — {r.stock} in stock</li>
+            <li key={r.sku}><span className="font-mono">{r.sku}</span></li>
           ))}
         </ul>
       </ConfirmDialog>
@@ -1302,25 +1285,8 @@ function Editor({ product }: { product: Product | null }) {
                   </div>
                 </Card>
 
-                <Card title="Shipping details">
-                  <div className="space-y-4">
-                    <div className="flex gap-2">
-                      <TextField id="weight" label="Weight" type="number" step="any" min={0} containerClassName="flex-1" error={formState.errors.weight?.value?.message} {...register('weight.value', { setValueAs: numOrNull })} />
-                      <SelectField label="Unit" containerClassName="w-20" {...register('weight.unit')}>
-                        <option value="g">g</option>
-                        <option value="kg">kg</option>
-                      </SelectField>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <TextField label="Length" type="number" step="any" min={0} error={formState.errors.dimensions?.length?.message} {...register('dimensions.length', { setValueAs: numOrNull })} />
-                      <TextField label="Width" type="number" step="any" min={0} error={formState.errors.dimensions?.width?.message} {...register('dimensions.width', { setValueAs: numOrNull })} />
-                      <TextField label="Height" type="number" step="any" min={0} error={formState.errors.dimensions?.height?.message} {...register('dimensions.height', { setValueAs: numOrNull })} />
-                    </div>
-                    <SelectField label="Dimension unit" {...register('dimensions.unit')}>
-                      <option value="cm">Centimetres (cm)</option>
-                      <option value="in">Inches (in)</option>
-                    </SelectField>
-                  </div>
+                <Card title="Stock" description="One stock count for the whole product. All variants sell from this same pool.">
+                  <TextField id="product-stock" label="Stock" type="number" step={1} min={0} required hint='Total units available across every variant. Set to 0 to show "Sold out" on the store.' error={formState.errors.stock?.message} {...register('stock', { setValueAs: num })} />
                 </Card>
               </div>
 

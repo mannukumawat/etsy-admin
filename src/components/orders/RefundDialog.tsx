@@ -126,14 +126,14 @@ function RefundDialogInner({ onClose, order }: Props) {
       open
       onClose={busy ? () => undefined : onClose}
       title={`Refund ${order.number}`}
-      description="The refund goes back in the order’s currency, to the original payment method unless you choose otherwise."
+      description="Review the amount and destination before issuing the refund. This action moves money or customer credit."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button type="submit" form={formId} loading={busy}>
-            Issue refund
+            Confirm refund
           </Button>
         </>
       }
@@ -205,7 +205,9 @@ function RefundDialogInner({ onClose, order }: Props) {
             ]}
           />
         </div>
-        <p className="text-xs text-ink-muted">The customer is not notified and the storefront is not updated (separate app, demo).</p>
+        <Notice tone="warning" title="Customer notification is off">
+          The refund is recorded immediately, but no automatic email or SMS is sent to the customer.
+        </Notice>
       </form>
     </Modal>
   );

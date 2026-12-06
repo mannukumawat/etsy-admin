@@ -72,9 +72,9 @@ function listConfig(threshold: number): ListConfig<Product> {
       status: (p, v) => p.status === v,
       category: (p, v) => p.categoryId === v,
       stock: (p, v) => {
-        // A product is "low"/"out" if any of its variants is.
-        const states = p.variants.map((x) => stockState(x.stock, threshold));
-        return v === 'out' ? states.includes('out') : v === 'low' ? states.includes('low') : states.every((s) => s === 'in');
+        // Stock is one pool per product, so the state is the pool's state.
+        const state = stockState(totalStock(p), threshold);
+        return v === 'out' ? state === 'out' : v === 'low' ? state === 'low' : state === 'in';
       },
       flag: (p, v) => (v === 'featured' ? p.isFeatured : v === 'bestseller' ? p.isBestseller : v === 'new' ? p.isNew : true),
       itemGroup: (p, v) => p.itemGroupId === v,

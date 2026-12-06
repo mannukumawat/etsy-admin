@@ -137,12 +137,13 @@ describe('product rules: variants and SKUs', () => {
       baseProduct({
         basePrice: -1,
         baseSalePrice: 5000,
-        variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: 2800, stock: -2, imageIds: [], isVisible: true }],
+        stock: -2,
+        variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: 2800, stock: 0, imageIds: [], isVisible: true }],
         weight: { value: -3, unit: 'g' },
       }),
       ctx([{ id: 'o', slug: 'test-mug', name: L('Taken'), variants: [] } as never]),
     );
-    expect(paths(issues)).toEqual(expect.arrayContaining(['slug', 'basePrice', 'variants.0.salePrice', 'variants.0.stock', 'weight.value']));
+    expect(paths(issues)).toEqual(expect.arrayContaining(['slug', 'basePrice', 'variants.0.salePrice', 'stock', 'weight.value']));
   });
 
   it('requires images and descriptions only when activating', () => {
@@ -197,8 +198,8 @@ describe('variant labels (L-I7)', () => {
   });
 
   it('rejects stock above the shared cap when validating a product', () => {
-    const p = baseProduct({ variants: [{ id: 'v1', sku: 'YS-TEST', options: {}, price: 2800, salePrice: null, stock: 100_001, imageIds: [], isVisible: true }] });
-    expect(paths(validateProduct(p, ctx()))).toContain('variants.0.stock');
+    const p = baseProduct({ stock: 100_001 });
+    expect(paths(validateProduct(p, ctx()))).toContain('stock');
   });
 });
 

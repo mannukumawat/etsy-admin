@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/Feedback';
-import { PageHeader } from '@/components/ui/Page';
+import { PageHeader, Tabs } from '@/components/ui/Page';
 import { usePageMeta } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
 import { useQuery } from '@/hooks/useQuery';
@@ -15,10 +15,10 @@ import { cn } from '@/utils/misc';
  *  for it. Follows the Returns list pattern (URL-synced status tabs + server paging). */
 
 const STATUS_LABELS: Record<string, string> = {
-  all: 'All',
-  requested: 'Requested',
-  approved: 'Approved',
-  shipped: 'Shipped',
+  all: 'All exchanges',
+  requested: 'Needs review',
+  approved: 'Ready to ship',
+  shipped: 'In transit',
   delivered: 'Delivered',
   closed: 'Closed',
   rejected: 'Rejected',
@@ -51,7 +51,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const PAGE_SIZE = 20;
-const STATUSES = ['all', 'requested', 'approved', 'shipped', 'delivered', 'closed', 'rejected'] as const;
+const STATUSES = ['requested', 'approved', 'shipped', 'delivered', 'closed', 'rejected', 'all'] as const;
 
 export default function ExchangesPage() {
   usePageMeta('Exchanges', [{ label: 'Sales' }]);
@@ -70,23 +70,15 @@ export default function ExchangesPage() {
 
   return (
     <>
-      <PageHeader description="Manage customer exchange requests — approve, ship the replacement, then mark delivery and close." />
+      <PageHeader description="Review requests, reserve the replacement, ship it, and confirm delivery." />
 
-      <div className="mb-3 flex gap-1 flex-wrap">
-        {STATUSES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => list.update({ status: s === 'all' ? null : s })}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-              status === s ? 'bg-ink text-white' : 'bg-white border border-sand-300 text-ink-soft hover:bg-sand-50',
-            )}
-          >
-            {STATUS_LABELS[s]}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        className="mb-4"
+        label="Exchange views"
+        value={status}
+        onChange={(next) => list.update({ status: next === 'all' ? null : next })}
+        tabs={STATUSES.map((s) => ({ id: s, label: STATUS_LABELS[s] }))}
+      />
 
       <div className="card">
         {isLoading ? (

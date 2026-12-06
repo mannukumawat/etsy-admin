@@ -50,8 +50,8 @@ const TIPS: { pattern: RegExp; tip: PageTip }[] = [
     tip: {
       heading: 'Order Detail',
       tips: [
-        { title: 'Fulfilling an order', body: 'Mark items as fulfilled once shipped. Add a tracking number so the customer can track their package.' },
-        { title: 'Refunds', body: 'Use the Refund button to issue a full or partial refund. The amount is returned to the customer\'s payment method.' },
+        { title: 'Fulfilling an order', body: 'Start processing when preparation begins, then add tracking when the parcel ships.' },
+        { title: 'Refunds', body: 'Open More actions and choose Issue refund. Review the amount and destination before confirming.' },
         { title: 'Order notes', body: 'Add internal notes visible only to admins — useful for special instructions or follow-ups.' },
         { title: 'Customer info', body: 'Click the customer name to open their full profile including order history.' },
       ],
@@ -62,9 +62,9 @@ const TIPS: { pattern: RegExp; tip: PageTip }[] = [
     tip: {
       heading: 'Orders',
       tips: [
-        { title: 'Order statuses', body: 'Pending = payment received, not fulfilled. Fulfilled = shipped. Cancelled = order cancelled.' },
+        { title: 'Order statuses', body: 'Needs action = not started. In progress = being prepared or shipped. Completed = delivered.' },
         { title: 'Search & filter', body: 'Search by order number, customer name or email. Filter by status, date range or payment method.' },
-        { title: 'Export', body: 'Use the Export button to download orders as a CSV for accounting or reporting.' },
+        { title: 'Payment and fulfilment', body: 'Payment and fulfilment are separate: a paid order can still need processing or shipping.' },
         { title: 'Payment recovery', body: 'Abandoned carts with a started checkout appear in Payment Recoveries.' },
       ],
     },
@@ -180,8 +180,8 @@ const TIPS: { pattern: RegExp; tip: PageTip }[] = [
       heading: 'Return Detail',
       tips: [
         { title: 'Processing', body: 'Review the return request, check the reason and approve or reject it.' },
-        { title: 'Refund', body: 'Once approved, issue a refund from the linked order\'s detail page.' },
-        { title: 'Status', body: 'Update the return status as it progresses: Requested → Approved → Received → Refunded.' },
+        { title: 'Refund', body: 'After receiving and inspecting the item, review the amount and issue the refund from this return.' },
+        { title: 'Status', body: 'Follow the progress bar from review through pickup, inspection and refund.' },
       ],
     },
   },

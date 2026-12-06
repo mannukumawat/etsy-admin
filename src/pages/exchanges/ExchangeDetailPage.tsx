@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Check, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
 import { Card, PageHeader } from '@/components/ui/Page';
@@ -60,6 +60,46 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
       <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">{label}</p>
       <p className="mt-0.5 text-sm text-ink">{value ?? '—'}</p>
     </div>
+  );
+}
+
+const EXCHANGE_STEPS = [
+  { id: 'requested', label: 'Review' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'shipped', label: 'In transit' },
+  { id: 'delivered', label: 'Delivered' },
+  { id: 'closed', label: 'Complete' },
+] as const;
+
+function ExchangeProgress({ status }: { status: AdminExchange['status'] }) {
+  if (status === 'rejected') return <div className="card border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">Exchange rejected</div>;
+  const current = Math.max(0, EXCHANGE_STEPS.findIndex((step) => step.id === status));
+  return (
+    <section className="card px-4 py-4 sm:px-5" aria-label="Exchange progress">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Exchange progress</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">{current < EXCHANGE_STEPS.length - 1 ? `Next: ${EXCHANGE_STEPS[current + 1].label}` : 'Exchange complete'}</p>
+        </div>
+        <StatusBadge status={status} />
+      </div>
+      <ol className="grid grid-cols-5">
+        {EXCHANGE_STEPS.map((step, index) => {
+          const done = index < current;
+          const active = index === current;
+          return (
+            <li key={step.id} className="relative min-w-0 text-center">
+              {index > 0 && <span className={cn('absolute left-0 right-1/2 top-3 h-0.5', index <= current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              {index < EXCHANGE_STEPS.length - 1 && <span className={cn('absolute left-1/2 right-0 top-3 h-0.5', index < current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              <span className={cn('relative mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 bg-white', done || active ? 'border-brand-600 text-brand-700' : 'border-sand-300 text-ink-faint')}>
+                {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span className="text-[10px] font-semibold">{index + 1}</span>}
+              </span>
+              <span className={cn('mt-1.5 block truncate px-1 text-[10px] sm:text-xs', active ? 'font-semibold text-ink' : 'text-ink-muted')}>{step.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
@@ -221,6 +261,8 @@ export default function ExchangeDetailPage() {
         }
       />
 
+      <ExchangeProgress status={ex.status} />
+
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="space-y-4 p-5">
@@ -229,7 +271,16 @@ export default function ExchangeDetailPage() {
               <Field label="Reason" value={REASON_LABELS[ex.reason] ?? ex.reason} />
               <Field label="Requested quantity" value={ex.requestedQty} />
               <Field label="Approved quantity" value={ex.approvedQty ?? 'Not decided yet'} />
-              <Field label="Price difference" value={`${formatWithCode(ex.priceDifference, 'USD')} (positive = customer owes more)`} />
+              <Field
+                label="Price adjustment"
+                value={
+                  ex.priceDifference === 0
+                    ? 'No additional payment or refund'
+                    : ex.priceDifference > 0
+                      ? `${ex.currency ? formatWithCode(ex.priceDifference, ex.currency) : ex.priceDifference.toLocaleString()} due from customer`
+                      : `${ex.currency ? formatWithCode(Math.abs(ex.priceDifference), ex.currency) : Math.abs(ex.priceDifference).toLocaleString()} refund due to customer`
+                }
+              />
               <Field label="Exchange window" value={`${ex.exchangeWindowDays} days`} />
               <Field label="Original variant" value={<span className="font-mono text-xs">{ex.originalVariantId}</span>} />
               <Field label="Replacement variant" value={<span className="font-mono text-xs">{ex.replacementVariantId}</span>} />

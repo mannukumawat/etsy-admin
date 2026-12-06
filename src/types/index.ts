@@ -129,6 +129,8 @@ export interface Product {
   shortDescription: Localized;
   description: Localized;
   categoryId: string | null;
+  /** Shared stock pool for the whole product — every variant sells from it. (Mock data may omit it; see totalStock.) */
+  stock?: number;
   itemGroupId?: string | null;
   navLinkId?: string | null;
   /** Optional collection this product belongs to (M-P1). */

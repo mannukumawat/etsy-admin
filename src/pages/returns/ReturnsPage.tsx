@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, PackageSearch } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/Feedback';
-import { PageHeader } from '@/components/ui/Page';
+import { PageHeader, Tabs } from '@/components/ui/Page';
 import { usePageMeta, useDebounced } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
 import { useQuery } from '@/hooks/useQuery';
@@ -13,14 +13,14 @@ import { cn } from '@/utils/misc';
 
 
 const STATUS_LABELS: Record<string, string> = {
-  all: 'All',
-  requested: 'Requested',
-  approved: 'Approved',
+  all: 'All returns',
+  requested: 'Needs review',
+  approved: 'Ready for return',
   rejected: 'Rejected',
   shipping_arranged: 'Pickup arranged',
   in_transit: 'In transit',
-  received: 'Received',
-  inspected: 'Inspected',
+  received: 'Needs inspection',
+  inspected: 'Ready to refund',
   refunded: 'Refunded',
   withdrawn: 'Withdrawn',
   closed: 'Closed',
@@ -57,6 +57,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const PAGE_SIZE = 20;
+const RETURN_STATUSES = ['requested', 'approved', 'shipping_arranged', 'in_transit', 'received', 'inspected', 'refunded', 'rejected', 'withdrawn', 'closed', 'all'] as const;
 
 export default function ReturnsPage() {
   usePageMeta('Returns', [{ label: 'Sales' }]);
@@ -80,29 +81,18 @@ export default function ReturnsPage() {
 
   return (
     <>
-      <PageHeader description="Manage customer return requests from request through refund." />
+      <PageHeader description="Review requests, receive and inspect returned items, then complete the refund." />
 
-      {/* Status tabs — M-O2: every status is a tab now, not just seven of them. */}
-      <div className="mb-3 flex gap-1 flex-wrap">
-        {(['all', 'requested', 'approved', 'shipping_arranged', 'in_transit', 'received', 'inspected', 'refunded', 'rejected', 'withdrawn', 'closed'] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => list.update({ status: s === 'all' ? null : s })}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-              status === s ? 'bg-ink text-white' : 'bg-white border border-sand-300 text-ink-soft hover:bg-sand-50',
-            )}
-          >
-            {STATUS_LABELS[s]}
-            {s !== 'all' && statusCounts[s] ? (
-              <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', status === s ? 'bg-white/20 text-white' : 'bg-sand-100 text-ink-muted')}>
-                {statusCounts[s]}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        className="mb-4"
+        label="Return views"
+        value={status}
+        onChange={(next) => list.update({ status: next === 'all' ? null : next })}
+        tabs={RETURN_STATUSES.map((s) => ({
+          id: s,
+          label: <span className="inline-flex items-center gap-1.5">{STATUS_LABELS[s]}{s !== 'all' && statusCounts[s] ? <span className="rounded-full bg-sand-100 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">{statusCounts[s]}</span> : null}</span>,
+        }))}
+      />
 
       <div className="card">
         {/* Search bar */}

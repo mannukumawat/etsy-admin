@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Check, PackageCheck, RotateCcw } from 'lucide-react';
 import { mediaUrl } from '@/api';
 import { useMediaMap } from '@/components/media/MediaPicker';
 import { Button } from '@/components/ui/Button';
 import { ErrorState, Notice, Spinner } from '@/components/ui/Feedback';
-import { Card } from '@/components/ui/Page';
+import { Card, PageHeader } from '@/components/ui/Page';
 import { usePageMeta } from '@/hooks/misc';
 import { useQuery, invalidate } from '@/hooks/useQuery';
 import { errorMessage } from '@/services/api';
@@ -41,9 +41,9 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  requested: 'Requested', approved: 'Approved', rejected: 'Rejected',
-  shipping_arranged: 'Pickup arranged', in_transit: 'In transit', received: 'Received',
-  inspected: 'Inspected', refunded: 'Refunded', withdrawn: 'Withdrawn', closed: 'Closed',
+  requested: 'Needs review', approved: 'Ready for return', rejected: 'Rejected',
+  shipping_arranged: 'Pickup arranged', in_transit: 'In transit', received: 'Needs inspection',
+  inspected: 'Ready to refund', refunded: 'Refunded', withdrawn: 'Withdrawn', closed: 'Closed',
 };
 
 const REASON_LABELS: Record<string, string> = {
@@ -51,13 +51,55 @@ const REASON_LABELS: Record<string, string> = {
   changed_mind: 'Changed mind', quality_issue: 'Quality issue', other: 'Other',
 };
 
-const STEPS = ['requested', 'approved', 'shipping_arranged', 'in_transit', 'received', 'inspected', 'refunded'];
+const STEPS = [
+  { id: 'requested', label: 'Review' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'shipping_arranged', label: 'Pickup' },
+  { id: 'in_transit', label: 'In transit' },
+  { id: 'received', label: 'Received' },
+  { id: 'inspected', label: 'Inspected' },
+  { id: 'refunded', label: 'Refunded' },
+] as const;
 
 function StatusBadge({ status }: { status: string }) {
   return (
     <span className={cn('inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold', STATUS_BADGE[status] ?? 'bg-sand-100 border-sand-300 text-ink-muted')}>
       {STATUS_LABELS[status] ?? status}
     </span>
+  );
+}
+
+function ReturnProgress({ status }: { status: string }) {
+  if (status === 'rejected' || status === 'withdrawn' || status === 'closed') {
+    return <div className="card border-sand-300 bg-sand-50 px-4 py-3 text-sm font-medium text-ink-soft">Return {STATUS_LABELS[status]?.toLowerCase() ?? status}</div>;
+  }
+  const current = Math.max(0, STEPS.findIndex((step) => step.id === status));
+  return (
+    <section className="card px-4 py-4 sm:px-5" aria-label="Return progress">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Return progress</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">{current < STEPS.length - 1 ? `Next: ${STEPS[current + 1].label}` : 'Refund complete'}</p>
+        </div>
+        <StatusBadge status={status} />
+      </div>
+      <ol className="grid grid-cols-7">
+        {STEPS.map((step, index) => {
+          const done = index < current;
+          const active = index === current;
+          return (
+            <li key={step.id} className="relative min-w-0 text-center">
+              {index > 0 && <span className={cn('absolute left-0 right-1/2 top-3 h-0.5', index <= current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              {index < STEPS.length - 1 && <span className={cn('absolute left-1/2 right-0 top-3 h-0.5', index < current ? 'bg-brand-600' : 'bg-sand-200')} aria-hidden />}
+              <span className={cn('relative mx-auto flex h-6 w-6 items-center justify-center rounded-full border-2 bg-white', done || active ? 'border-brand-600 text-brand-700' : 'border-sand-300 text-ink-faint')}>
+                {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span className="text-[10px] font-semibold">{index + 1}</span>}
+              </span>
+              <span className={cn('mt-1.5 block truncate px-0.5 text-[9px] sm:text-[11px]', active ? 'font-semibold text-ink' : 'text-ink-muted')}>{step.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
@@ -80,7 +122,8 @@ function ApprovePanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void })
   const submit = async () => {
     setBusy(true); setErr('');
     try {
-      await approveReturn(ret.id, { approvedQty: Number(approvedQty), shippingFee: Number(shippingFee) || 0, note: note || undefined });
+      const shippingFeeMinor = Math.round((Number(shippingFee) || 0) * 100);
+      await approveReturn(ret.id, { approvedQty: Number(approvedQty), shippingFee: shippingFeeMinor, note: note || undefined });
       toast('Return approved.', 'success');
       onDone();
     } catch (e) { setErr(errorMessage(e)); }
@@ -95,8 +138,9 @@ function ApprovePanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void })
         <input type="number" min={1} max={ret.requestedQty} value={approvedQty} onChange={(e) => setApprovedQty(e.target.value)} className="input w-full" />
       </div>
       <div>
-        <label className="label">Return shipping fee ({ret.currency ?? 'USD'} minor units, 0 = store pays)</label>
-        <input type="number" min={0} value={shippingFee} onChange={(e) => setShippingFee(e.target.value)} className="input w-full" />
+        <label className="label">Return shipping fee ({ret.currency ?? 'USD'})</label>
+        <input type="number" min={0} step={0.01} value={shippingFee} onChange={(e) => setShippingFee(e.target.value)} className="input w-full" />
+        <p className="mt-1 text-xs text-ink-muted">Enter 0 when the store covers return shipping.</p>
       </div>
       <div>
         <label className="label">Note (visible to customer)</label>
@@ -251,6 +295,11 @@ function InspectPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void })
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const accepted = Number(acceptedQty) || 0;
+  const rejected = Number(rejectedQty) || 0;
+  const classified = accepted + rejected;
+  const remaining = Math.max(0, max - classified);
+  const invalid = accepted < 0 || rejected < 0 || classified > max;
 
   const submit = async () => {
     const a = Number(acceptedQty); const r = Number(rejectedQty);
@@ -265,28 +314,51 @@ function InspectPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void })
   };
 
   return (
-    <div className="space-y-3">
-      <h4 className="text-sm font-semibold text-ink">Record inspection (received: {max})</h4>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">Accepted qty</label>
-          <input type="number" min={0} max={max} value={acceptedQty} onChange={(e) => setAcceptedQty(e.target.value)} className="input w-full" />
-        </div>
-        <div>
-          <label className="label">Rejected qty</label>
-          <input type="number" min={0} max={max} value={rejectedQty} onChange={(e) => setRejectedQty(e.target.value)} className="input w-full" />
+    <div className="space-y-4">
+      <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3.5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 shadow-sm"><PackageCheck className="h-5 w-5" aria-hidden /></span>
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Inspect returned items</h4>
+            <p className="mt-0.5 text-xs leading-5 text-ink-muted">You received <strong className="text-ink">{max} {max === 1 ? 'item' : 'items'}</strong>. Record how many passed inspection.</p>
+          </div>
         </div>
       </div>
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        <input type="checkbox" checked={restockAccepted} onChange={(e) => setRestockAccepted(e.target.checked)} className="h-4 w-4 accent-brand-600" />
-        Restock accepted items
+
+      <fieldset>
+        <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Inspection result</legend>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+            <span className="block text-xs font-medium text-emerald-900">Accepted</span>
+            <span className="mt-0.5 block text-[11px] text-emerald-800/70">Eligible for refund</span>
+            <input aria-label="Accepted quantity" type="number" min={0} max={max} value={acceptedQty} onChange={(e) => setAcceptedQty(e.target.value)} className="input mt-2 w-full bg-white text-center text-base font-semibold" />
+          </label>
+          <label className="rounded-xl border border-red-200 bg-red-50/50 p-3">
+            <span className="block text-xs font-medium text-red-900">Rejected</span>
+            <span className="mt-0.5 block text-[11px] text-red-800/70">Not accepted</span>
+            <input aria-label="Rejected quantity" type="number" min={0} max={max} value={rejectedQty} onChange={(e) => setRejectedQty(e.target.value)} className="input mt-2 w-full bg-white text-center text-base font-semibold" />
+          </label>
+        </div>
+        <div className={cn('mt-2 flex items-center justify-between rounded-lg px-3 py-2 text-xs', invalid ? 'bg-red-50 text-red-700' : 'bg-sand-50 text-ink-muted')}>
+          <span>{classified} of {max} classified</span>
+          <span>{invalid ? `${classified - max} over limit` : `${remaining} remaining`}</span>
+        </div>
+      </fieldset>
+
+      <label className={cn('flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors', restockAccepted ? 'border-brand-300 bg-brand-50/40' : 'border-sand-200 bg-white')}>
+        <input type="checkbox" checked={restockAccepted} onChange={(e) => setRestockAccepted(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-600" />
+        <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" aria-hidden />
+        <span>
+          <span className="block text-sm font-medium text-ink">Return accepted items to inventory</span>
+          <span className="mt-0.5 block text-xs leading-5 text-ink-muted">Adds accepted quantities back to available stock.</span>
+        </span>
       </label>
       <div>
-        <label className="label">Inspector notes</label>
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="input w-full" />
+        <label className="label">Inspection note <span className="font-normal text-ink-faint">(optional)</span></label>
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input w-full" placeholder="Add condition details or explain rejected items…" />
       </div>
       {err && <p className="text-xs text-red-700">{err}</p>}
-      <Button size="sm" onClick={submit} loading={busy}>Record inspection</Button>
+      <Button className="w-full" onClick={submit} loading={busy} disabled={invalid}>Save inspection & continue</Button>
     </div>
   );
 }
@@ -390,7 +462,7 @@ function ActionPanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) 
     return <Card title="Actions"><ReceivePanel ret={ret} onDone={onDone} /></Card>;
   }
   if (s === 'received') {
-    return <Card title="Actions"><InspectPanel ret={ret} onDone={onDone} /></Card>;
+    return <Card title="Next action" description="Inspect the returned items before issuing a refund."><InspectPanel ret={ret} onDone={onDone} /></Card>;
   }
   if (s === 'inspected') {
     return <Card title="Actions"><RefundPanel ret={ret} onDone={onDone} /></Card>;
@@ -455,9 +527,8 @@ function NotePanel({ ret, onDone }: { ret: AdminReturn; onDone: () => void }) {
 
 export default function ReturnDetailPage() {
   const { id = '' } = useParams();
-  usePageMeta('Return', [{ label: 'Sales' }, { label: 'Returns', to: '/returns' }]);
-
   const { data: ret, isLoading, error, refetch } = useQuery(`return:${id}`, () => fetchReturn(id));
+  usePageMeta(ret?.reference ?? 'Return', [{ label: 'Sales' }, { label: 'Returns', to: '/returns' }]);
   // H10: resolve photo ids to real URLs. The media map holds the stored URL in both
   // modes (demo blob URLs and live Cloudinary URLs); mediaUrl(id) is the live-mode
   // fallback for media the list has not loaded yet. The old `/media/:id` relative
@@ -472,8 +543,6 @@ export default function ReturnDetailPage() {
   if (isLoading) return <Spinner />;
   if (error || !ret) return <ErrorState onRetry={refetch} />;
 
-  const reachedStep = STEPS.indexOf(ret.status);
-
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2">
@@ -482,31 +551,25 @@ export default function ReturnDetailPage() {
         </Link>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-3xl font-mono">{ret.reference}</h2>
-        <StatusBadge status={ret.status} />
-        {ret.status === 'rejected' && <span className="text-sm text-red-700">{ret.rejectionReason}</span>}
-      </div>
+      <PageHeader
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-mono font-semibold text-ink">{ret.reference}</span>
+            <span>for</span>
+            <Link to={`/orders/${ret.orderId}`} className="font-medium text-brand-700 hover:underline">{ret.orderNumber ?? 'order'}</Link>
+            {ret.status === 'rejected' && ret.rejectionReason && <span className="text-red-700">— {ret.rejectionReason}</span>}
+          </span>
+        }
+      />
 
-      {/* Status stepper */}
-      {ret.status !== 'rejected' && ret.status !== 'withdrawn' && (
-        <div className="flex flex-wrap items-center gap-1 text-xs">
-          {STEPS.map((step, i) => (
-            <span key={step} className="flex items-center gap-1">
-              <span className={cn('rounded-full px-2.5 py-0.5 font-medium border', i <= reachedStep ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-sand-100 border-sand-200 text-ink-muted')}>
-                {STATUS_LABELS[step] ?? step}
-              </span>
-              {i < STEPS.length - 1 && <ArrowRight className="h-3.5 w-3.5 text-ink-faint" aria-hidden />}
-            </span>
-          ))}
-        </div>
-      )}
+      <ReturnProgress status={ret.status} />
 
       <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
         {/* Left: evidence + info */}
         <div className="space-y-5">
           <Card title="Return details">
             <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Order" value={<Link to={`/orders/${ret.orderId}`} className="font-medium text-brand-700 hover:underline">{ret.orderNumber ?? ret.orderId}</Link>} />
               <Field label="Reason" value={REASON_LABELS[ret.reason] ?? ret.reason} />
               <Field label="Requested qty" value={ret.requestedQty} />
               {ret.approvedQty != null && <Field label="Approved qty" value={ret.approvedQty} />}

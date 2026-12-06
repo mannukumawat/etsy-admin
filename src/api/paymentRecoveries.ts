@@ -16,7 +16,9 @@ export interface PaymentRecovery {
 }
 
 export function listPaymentRecoveries(status?: PaymentRecoveryStatus): Promise<PaymentRecovery[]> {
-  return apiClient.get<PaymentRecovery[]>('/api/admin/payment-recoveries', { query: { status } });
+  return apiClient
+    .get<{ items: PaymentRecovery[]; total: number }>('/api/admin/payment-recoveries', { query: { status } })
+    .then((r) => r.items);
 }
 
 export function resolvePaymentRecovery(id: string, note: string): Promise<{ ok: boolean }> {

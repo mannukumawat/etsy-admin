@@ -37,17 +37,20 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
-// Active = orders still being processed; Completed = delivered or cancelled.
+// Keep the operational queue separate from orders that are already moving.
 const TAB_FULFILMENT: Record<string, string> = {
-  active: 'unfulfilled,processing,shipped',
-  completed: 'delivered,cancelled',
+  needs_action: 'unfulfilled',
+  in_progress: 'processing,shipped',
+  completed: 'delivered',
+  cancelled: 'cancelled',
 };
 
 export default function OrdersPage() {
   usePageMeta('Orders', [{ label: 'Sales' }]);
   const id = useId();
   const [params, setParams] = useSearchParams();
-  const tab = (['active', 'completed', 'all'] as const).find((t) => t === params.get('tab')) ?? 'active';
+  const requestedTab = params.get('tab') === 'active' ? 'needs_action' : params.get('tab');
+  const tab = (['needs_action', 'in_progress', 'completed', 'cancelled', 'all'] as const).find((t) => t === requestedTab) ?? 'needs_action';
 
   const list = useListParams(FILTER_KEYS, { sort: 'date', dir: 'desc' });
 
@@ -124,14 +127,9 @@ export default function OrdersPage() {
     <>
       <PageHeader
         description={
-          <>
-            <p>Each order keeps the currency and exchange rate captured at checkout. Refunds go through the payment provider in the order’s currency.</p>
-            <p className="mt-1">
-              {API_MODE
-                ? 'Status changes are saved to the order and the storefront shows the updated status on refresh. Customers are not emailed about them yet (email is not configured).'
-                : 'Demo mode: status changes are local to this admin preview and do not notify customers or update the storefront.'}
-            </p>
-          </>
+          API_MODE
+            ? 'Customer notifications are off. Status changes are saved, but customers are not emailed yet.'
+            : 'Demo mode: changes stay in this admin preview and do not notify customers.'
         }
         actions={
           <ButtonLink to="/orders/payment-recoveries" size="sm" variant="outline" icon={<AlertTriangle className="h-4 w-4" aria-hidden />}>
@@ -150,8 +148,10 @@ export default function OrdersPage() {
           setParams(next, { replace: true });
         }}
         tabs={[
-          { id: 'active', label: 'Active' },
+          { id: 'needs_action', label: 'Needs action' },
+          { id: 'in_progress', label: 'In progress' },
           { id: 'completed', label: 'Completed' },
+          { id: 'cancelled', label: 'Cancelled' },
           { id: 'all', label: 'All orders' },
         ]}
       />
