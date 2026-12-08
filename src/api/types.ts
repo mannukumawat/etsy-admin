@@ -36,7 +36,6 @@ export interface AdminProductListParams {
   flag?: 'featured' | 'bestseller' | 'new';
   sort?: 'name' | 'price' | 'stock' | 'updated' | 'order';
   dir?: 'asc' | 'desc';
-  itemGroup?: string;
   navLink?: string;
   page?: number;
   pageSize?: number;

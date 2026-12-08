@@ -1,5 +1,6 @@
 import type { Category, Product, ProductInput, ProductOption, ProductVariant, ProductStatus } from '@/types';
 import { MAX_STOCK_PER_VARIANT } from './inventoryRules';
+import { personalisationIssues } from './personalisation';
 import { SLUG_RE } from './misc';
 
 // Product business rules shared by the editor (instant feedback) and the mock service (authoritative check).
@@ -128,7 +129,7 @@ interface RuleContext {
   intent: ProductStatus;
   /** All other products (any status) — used for slug/SKU uniqueness. */
   others: Pick<Product, 'id' | 'slug' | 'variants' | 'name'>[];
-  categories: Pick<Category, 'id'>[];
+  categories: Pick<Category, 'id' | 'parentId'>[];
   mediaIds?: Set<string>;
 }
 
@@ -144,10 +145,13 @@ export function validateProduct(p: ProductInput, ctx: RuleContext): Issue[] {
   if (!SLUG_RE.test(p.slug)) add('slug', 'Use lowercase letters, numbers and single hyphens (e.g. "speckled-mug").');
   else if (ctx.others.some((o) => o.slug === p.slug)) add('slug', 'Another product already uses this slug.');
   if (!ctx.categories.some((c) => c.id === p.categoryId)) add('categoryId', 'Choose a category.');
+  // Products live on leaf categories only.
+  else if (ctx.categories.some((c) => c.parentId === p.categoryId)) add('categoryId', 'This category has sub-categories. Choose one of its sub-categories.');
 
   // Prices (USD minor units)
   if (!Number.isInteger(p.basePrice) || p.basePrice < 0) add('basePrice', 'Base price cannot be negative.');
-  else if (activating && p.basePrice === 0) add('basePrice', 'Active products need a price above zero.');
+  // Without options the base price IS the product price; with options each variant's own price is checked below.
+  else if (activating && p.basePrice === 0 && !p.options.length) add('basePrice', 'Active products need a price above zero.');
   if (p.baseSalePrice !== null) {
     if (p.baseSalePrice <= 0) add('baseSalePrice', 'Sale price must be above zero, or left empty.');
     else if (p.baseSalePrice >= p.basePrice) add('baseSalePrice', 'Sale price must be lower than the base price.');
@@ -186,6 +190,7 @@ export function validateProduct(p: ProductInput, ctx: RuleContext): Issue[] {
   // Variants
   if (p.stock !== undefined && (!Number.isInteger(p.stock) || p.stock < 0)) add('stock', 'Stock must be a whole number, 0 or more.');
   else if ((p.stock ?? 0) > MAX_STOCK_PER_VARIANT) add('stock', `Stock cannot be above ${MAX_STOCK_PER_VARIANT.toLocaleString('en-US')}.`);
+  for (const issue of personalisationIssues(p.personalisations)) add(issue.path, issue.message);
   if (p.variants.length === 0) add('variants', 'At least one variant is required.');
   const expected = new Set(optionCombos(p.options).map((c) => comboKey(c, p.options)));
   const seenCombos = new Map<string, number>();

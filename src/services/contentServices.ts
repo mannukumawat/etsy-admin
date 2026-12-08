@@ -201,6 +201,12 @@ async function blobUrlToBase64(url: string): Promise<string> {
 }
 
 export const mediaService = {
+  /** Uploads one product video (multipart). Needs the live API: demo mode has no server to keep video bytes. */
+  uploadVideo(file: File, alt = ''): Promise<MediaAsset> {
+    if (API_MODE) return mediaApi.uploadVideoFile(file, alt);
+    return Promise.reject(validationError([{ path: 'file', message: 'Video upload needs the live API (it is not available in demo mode).' }]));
+  },
+
   list(q = ''): Promise<MediaAsset[]> {
     if (API_MODE) return mediaApi.fetchMedia(q);
     return mockRequest(() => {

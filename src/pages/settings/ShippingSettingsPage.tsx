@@ -3,7 +3,7 @@ import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWa
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
-import { ChevronDown, ChevronUp, Globe, Info, MapPin, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
+import { ChevronUp, Globe, MapPin, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
 import { SearchableChecklist, type ChecklistItem } from '@/components/settings/Choices';
 import { countryName, countryOptions } from '@/components/settings/countryNames';
 import { CurrencyExamples, onInvalidForm, SettingsActionBar, SettingsGate, SettingsScopeNotice, useUnsavedChangesGuard } from '@/components/settings/SettingsKit';
@@ -91,8 +91,11 @@ type Values = z.infer<typeof schema>;
 const toMethodForm = (m: ShippingMethodRate) => ({ enabled: m.enabled, rate: toMajor(m.rate), minDays: m.minDays, maxDays: m.maxDays });
 const fromMethodForm = (m: Values['zones'][number]['standard']): ShippingMethodRate => ({ enabled: m.enabled, rate: toMinor(m.rate), minDays: m.minDays, maxDays: m.maxDays });
 
-const toForm = (s: ShippingSettings): Values => ({
-  zones: s.zones.map((z) => ({ id: z.id, name: z.name, countries: [...z.countries], standard: toMethodForm(z.standard), express: toMethodForm(z.express) })),
+/** The zones to edit: the chosen delivery profile's own zones when the settings carry profiles, else the (default) zones. */
+const zonesFor = (s: ShippingSettings, profileId: string | undefined) => (profileId ? s.profiles?.find((p) => p.id === profileId)?.zones : undefined) ?? s.zones;
+
+const toForm = (s: ShippingSettings, profileId?: string): Values => ({
+  zones: zonesFor(s, profileId).map((z) => ({ id: z.id, name: z.name, countries: [...z.countries], standard: toMethodForm(z.standard), express: toMethodForm(z.express) })),
   unsupportedMessage: { ...s.unsupportedMessage },
   freeShippingThreshold: s.freeShippingThreshold != null ? toMajor(s.freeShippingThreshold) : null,
 });
@@ -108,7 +111,7 @@ const newZone = () => ({
 /** owner.get(countryCode) = index of the zone that currently holds it. */
 const ownerMap = (zones: Values['zones']) => {
   const owner = new Map<string, number>();
-  zones.forEach((z, i) => z.countries.forEach((c) => (owner.has(c) ? undefined : owner.set(c, i))));
+  zones.forEach((z, i) => z.countries.forEach((c) => (c === EVERYONE || owner.has(c) ? undefined : owner.set(c, i))));
   return owner;
 };
 
@@ -117,6 +120,10 @@ const deliveryWindow = (handling: StoreSettings['handlingDays'], m: { minDays: n
   const max = handling.max + m.maxDays;
   return min === max ? pluralize(min, 'business day') : `${min}–${max} business days`;
 };
+
+/** Catch-all zone: covers every country that is not listed in another zone ("Everyone else"). */
+const EVERYONE = '*';
+const isEveryoneZone = (countries: string[] | undefined) => !!countries?.includes(EVERYONE);
 
 const fieldErrorMessage = (e: unknown) => (e as { message?: string } | undefined)?.message;
 
@@ -188,7 +195,7 @@ function MethodBlock({ index, method, currencies, handling }: { index: number; m
   );
 }
 
-function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index: number; zoneCount: number; currencies: CurrencyConfig[]; handling: StoreSettings['handlingDays']; onRemove: () => void }) {
+function ZoneCard({ index, zoneCount, currencies, handling, onRemove, onDone }: { index: number; zoneCount: number; currencies: CurrencyConfig[]; handling: StoreSettings['handlingDays']; onRemove: () => void; onDone: () => void }) {
   const {
     register,
     control,
@@ -202,13 +209,23 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
   const name = zones?.[index]?.name;
   const countries = zones?.[index]?.countries ?? [];
   const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(index === 0);
   const countriesError = fieldErrorMessage(zoneErrors?.countries);
   const showList = editing || !!countriesError;
   const removeCountry = (code: string) =>
     setValue(`zones.${index}.countries`, (getValues(`zones.${index}.countries`) ?? []).filter((c) => c !== code), { shouldDirty: true, shouldValidate: true });
   const summarize = (m: Values['zones'][number]['standard'] | undefined, label: string) =>
     m?.enabled && Number.isFinite(m.rate) ? `${label} ${m.rate === 0 ? 'free' : formatUsd(toMinor(m.rate))}` : `${label} off`;
+
+  const allCountries = useCountryList();
+  const everyone = isEveryoneZone(countries);
+  const otherEveryone = (zones ?? []).some((z, i) => i !== index && isEveryoneZone(z.countries));
+  const setEveryone = (on: boolean) => setValue(`zones.${index}.countries`, on ? [EVERYONE] : [], { shouldDirty: true, shouldValidate: true });
+  // One zone with every country = the same shipping for everyone.
+  const addAllFree = () => {
+    const mine = new Set(getValues(`zones.${index}.countries`) ?? []);
+    const free = allCountries.map((c) => c.code).filter((code) => !mine.has(code) && owner.get(code) === undefined);
+    setValue(`zones.${index}.countries`, [...mine, ...free], { shouldDirty: true, shouldValidate: true });
+  };
 
   const moveHere = (code: string, from: number) => {
     setValue(
@@ -219,7 +236,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
     setValue(`zones.${index}.countries`, [...(getValues(`zones.${index}.countries`) ?? []), code], { shouldDirty: true, shouldValidate: true });
   };
 
-  const items: ChecklistItem[] = useCountryList().map(({ code, name: label }) => {
+  const items: ChecklistItem[] = allCountries.map(({ code, name: label }) => {
     const ownerIndex = owner.get(code);
     const elsewhere = ownerIndex !== undefined && ownerIndex !== index;
     return {
@@ -248,21 +265,14 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
       description={`${summarize(zones?.[index]?.standard, 'Standard')}  ·  ${summarize(zones?.[index]?.express, 'Express')}`}
       actions={
         <>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setExpanded((value) => !value)}
-            aria-expanded={expanded}
-            icon={expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden />}
-          >
-            {expanded ? 'Collapse' : 'Edit zone'}
+          <Button variant="outline" size="sm" onClick={onDone} icon={<ChevronUp className="h-3.5 w-3.5" aria-hidden />}>
+            Done
           </Button>
           <Button variant="dangerOutline" size="sm" onClick={onRemove} disabled={zoneCount <= 1} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>
             Remove
           </Button>
         </>
       }
-      bodyClassName={expanded ? undefined : 'hidden'}
     >
       <div className="space-y-4">
         <TextField label="Zone name" required maxLength={60} containerClassName="sm:max-w-sm" error={zoneErrors?.name?.message} {...register(`zones.${index}.name`)} />
@@ -272,11 +282,28 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
               <p className="text-[13px] font-medium text-ink">Countries in this zone</p>
               <p className="text-xs text-ink-muted">Orders going to these countries use the rates below.</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)} icon={showList ? undefined : <Pencil className="h-3.5 w-3.5" aria-hidden />}>
-              {showList ? 'Done' : 'Add / remove countries'}
-            </Button>
+            <span className="flex flex-wrap gap-2">
+              {everyone ? (
+                <Button size="sm" variant="outline" onClick={() => setEveryone(false)}>Choose specific countries instead</Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => setEveryone(true)} disabled={otherEveryone} title={otherEveryone ? 'Another zone already covers everyone else.' : 'Same rate for every country that is not in another zone'}>
+                  Everyone else
+                </Button>
+              )}
+              {!everyone && <Button size="sm" variant="outline" onClick={addAllFree} title="Adds every country that is not already in another zone">
+                Add all remaining countries
+              </Button>}
+              {!everyone && <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)} icon={showList ? undefined : <Pencil className="h-3.5 w-3.5" aria-hidden />}>
+                {showList ? 'Done' : 'Add / remove countries'}
+              </Button>}
+            </span>
           </div>
-          {!showList &&
+          {everyone && (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900">
+              Everyone else: every country that is not listed in another zone pays these rates. Add separate zones only for countries that need a different rate.
+            </p>
+          )}
+          {!everyone && !showList &&
             (countries.length === 0 ? (
               <p className="rounded-lg border border-dashed border-sand-300 px-3 py-4 text-center text-[13px] text-ink-muted">No countries yet.</p>
             ) : (
@@ -291,7 +318,7 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
                 ))}
               </ul>
             ))}
-          {showList && (
+          {!everyone && showList && (
             <Controller
               control={control}
               name={`zones.${index}.countries`}
@@ -317,6 +344,47 @@ function ZoneCard({ index, zoneCount, currencies, handling, onRemove }: { index:
         </div>
       </div>
     </Card>
+  );
+}
+
+/** Compact, Etsy-style overview: one row per zone; the full editor opens below for the chosen row. */
+function ZoneTable({ onEdit, onRemove, editing }: { onEdit: (index: number) => void; onRemove: (index: number) => void; editing: number | null }) {
+  const { control } = useFormContext<Values>();
+  const zones = useWatch({ control, name: 'zones' }) ?? [];
+  const rate = (m: Values['zones'][number]['standard'] | undefined) =>
+    !m?.enabled ? <span className="text-ink-faint">Off</span> : (
+      <span>{Number.isFinite(m.rate) && m.rate === 0 ? 'Free' : formatUsd(toMinor(m.rate || 0))} <span className="text-ink-muted">· {m.minDays}–{m.maxDays} days</span></span>
+    );
+  return (
+    <div className="overflow-x-auto rounded-lg border border-sand-200 bg-white">
+      <table className="w-full text-left text-[13px]">
+        <thead className="bg-sand-50 text-xs uppercase tracking-wide text-ink-muted">
+          <tr>
+            <th scope="col" className="px-3 py-2 font-semibold">Zone</th>
+            <th scope="col" className="px-3 py-2 font-semibold">Countries</th>
+            <th scope="col" className="px-3 py-2 font-semibold">Standard</th>
+            <th scope="col" className="px-3 py-2 font-semibold">Express</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {zones.map((z, i) => (
+            <tr key={z.id ?? i} className={cn('border-t border-sand-200', editing === i && 'bg-brand-50')}>
+              <td className="px-3 py-2 font-medium text-ink">{z.name || `Zone ${i + 1}`}</td>
+              <td className="max-w-[16rem] px-3 py-2 text-ink-soft" title={z.countries.map(countryName).join(', ')}>
+                {isEveryoneZone(z.countries) ? <span className="font-medium text-emerald-800">Everyone else (all other countries)</span> : z.countries.length === 0 ? <span className="text-red-700">None</span> : z.countries.length <= 3 ? z.countries.map(countryName).join(', ') : `${z.countries.slice(0, 3).map(countryName).join(', ')} +${z.countries.length - 3}`}
+              </td>
+              <td className="px-3 py-2">{rate(z.standard)}</td>
+              <td className="px-3 py-2">{rate(z.express)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right">
+                <Button size="xs" variant="outline" onClick={() => onEdit(i)} icon={<Pencil className="h-3.5 w-3.5" aria-hidden />}>Edit</Button>{' '}
+                <Button size="xs" variant="dangerOutline" onClick={() => onRemove(i)} disabled={zones.length <= 1} aria-label={`Remove ${z.name || `zone ${i + 1}`}`} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -422,7 +490,8 @@ function UnsupportedSection() {
   const { control } = useFormContext<Values>();
   const watchedZones = useWatch({ control, name: 'zones' });
   const covered = useMemo(() => new Set((watchedZones ?? []).flatMap((z) => z.countries)), [watchedZones]);
-  const missing = useCountryList().filter((c) => !covered.has(c.code));
+  const allList = useCountryList();
+  const missing = covered.has(EVERYONE) ? [] : allList.filter((c) => !covered.has(c.code));
 
   return (
     <Card
@@ -456,55 +525,25 @@ function UnsupportedSection() {
 }
 
 
-/** Plain-language explanation of how the three parts of this page fit together. */
-function HowItWorks() {
-  const steps = [
-    { n: 1, title: 'Make zones', body: 'Group countries together, e.g. “India” or “Europe”.' },
-    { n: 2, title: 'Set rates', body: 'For each zone choose Standard / Express, the fee and delivery days.' },
-    { n: 3, title: 'Customer sees it', body: 'At checkout they pick a method and see the fee and arrival date.' },
-  ];
-  return (
-    <section className="card p-4 sm:p-5" aria-label="How shipping works">
-      <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-ink">
-        <Info className="h-4 w-4 text-brand-700" aria-hidden />
-        How shipping works
-      </div>
-      <ol className="grid gap-3 sm:grid-cols-3">
-        {steps.map((st) => (
-          <li key={st.n} className="flex items-start gap-3 rounded-lg bg-ivory-50/70 p-3">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white num">{st.n}</span>
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-ink">{st.title}</p>
-              <p className="mt-0.5 text-xs text-ink-muted">{st.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 text-xs text-ink-muted">Fees are entered in USD (the base currency) and converted to the customer's currency at checkout. A country in no zone cannot check out.</p>
-    </section>
-  );
-}
-
 /** At-a-glance numbers: zones, countries covered and countries that are blocked. */
 function Overview() {
   const { control } = useFormContext<Values>();
   const zones = useWatch({ control, name: 'zones' }) ?? [];
   const total = useCountryList().length;
-  const covered = new Set(zones.flatMap((z) => z.countries)).size;
+  const covered = zones.some((z) => isEveryoneZone(z.countries)) ? total : new Set(zones.flatMap((z) => z.countries)).size;
   const stats = [
     { label: 'Zones', value: zones.length, tone: 'text-ink' },
     { label: 'Countries you ship to', value: covered, tone: 'text-emerald-800' },
     { label: 'Not covered (blocked)', value: Math.max(total - covered, 0), tone: total - covered > 0 ? 'text-amber-800' : 'text-ink' },
   ];
   return (
-    <dl className="grid grid-cols-3 gap-3">
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-soft">
       {stats.map((st) => (
-        <div key={st.label} className="card px-4 py-3">
-          <dt className="text-xs text-ink-muted">{st.label}</dt>
-          <dd className={cn('mt-0.5 text-2xl font-semibold num', st.tone)}>{st.value}</dd>
-        </div>
+        <span key={st.label}>
+          {st.label}: <strong className={cn('num', st.tone)}>{st.value}</strong>
+        </span>
       ))}
-    </dl>
+    </p>
   );
 }
 
@@ -570,8 +609,8 @@ function AddZoneDrawer({ open, onClose, onAdd }: { open: boolean; onClose: () =>
 
 // ---------------------------------------------------------------------------------------------
 
-function ShippingForm({ settings }: { settings: Settings }) {
-  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: toForm(settings.shipping) });
+function ShippingForm({ settings, profileId }: { settings: Settings; profileId?: string; onProfileChange?: (id: string) => void }) {
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: toForm(settings.shipping, profileId) });
   const { control, handleSubmit, reset, setError, formState } = form;
   const { isDirty, isSubmitting } = formState;
   useUnsavedChangesGuard(isDirty);
@@ -580,6 +619,9 @@ function ShippingForm({ settings }: { settings: Settings }) {
   const regionCodes = settings.regions && settings.regions.length > 0 ? new Set(settings.regions.map((r) => r.code)) : null;
   const filteredCountries = useMemo(() => regionCodes ? countryOptions().filter((o) => regionCodes.has(o.code)) : countryOptions(), [settings.regions]);
   const [addZoneOpen, setAddZoneOpen] = useState(false);
+  const [editingZone, setEditingZone] = useState<number | null>(null);
+  const watchedZoneList = useWatch({ control, name: 'zones' });
+  const hasEveryone = (watchedZoneList ?? []).some((z) => isEveryoneZone(z.countries));
 
   const removeZone = async (index: number, name: string) => {
     const ok = await confirmAction({
@@ -588,7 +630,10 @@ function ShippingForm({ settings }: { settings: Settings }) {
       confirmLabel: 'Remove zone',
       tone: 'danger',
     });
-    if (ok) remove(index);
+    if (ok) {
+      remove(index);
+      setEditingZone(null);
+    }
   };
 
   const onSubmit = async (v: Values) => {
@@ -597,8 +642,9 @@ function ShippingForm({ settings }: { settings: Settings }) {
         zones: v.zones.map((z) => ({ id: z.id, name: z.name.trim(), countries: z.countries, standard: fromMethodForm(z.standard), express: fromMethodForm(z.express) })),
         unsupportedMessage: v.unsupportedMessage,
         freeShippingThreshold: v.freeShippingThreshold != null ? toMinor(v.freeShippingThreshold) : null,
+        ...(profileId ? { profileId } : {}),
       });
-      reset(toForm(saved));
+      reset(toForm(saved, profileId));
       invalidate('settings', 'dashboard', 'translation');
       toast('Shipping settings saved.', 'success');
     } catch (e) {
@@ -616,9 +662,11 @@ function ShippingForm({ settings }: { settings: Settings }) {
         onAdd={(name, countries) => {
           prepend({ ...newZone(), name, countries });
           setAddZoneOpen(false);
+          setEditingZone(0);
         }}
       />
-        <HowItWorks />
+        {/* Delivery profiles are not shown here any more: this page is the STORE shipping (default profile).
+            A product that needs different shipping sets it in the product editor (Pricing & Delivery → Shipping). */}
         <Overview />
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -627,11 +675,26 @@ function ShippingForm({ settings }: { settings: Settings }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="mb-1 text-sm font-semibold text-ink">Shipping zones</h2>
-                  <p className="text-xs text-ink-muted">Each zone is a group of countries with its own rates. At least one zone is required, and at most 20.</p>
+                  <p className="text-xs text-ink-muted">Same shipping for everyone: one "Everyone else" zone. Different rates for some countries: add a zone for them as well — a country in its own zone uses that zone, everyone else uses "Everyone else".</p>
                 </div>
+                <span className="flex flex-wrap gap-2">
+                {!hasEveryone && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      prepend({ ...newZone(), name: 'Everyone else', countries: [EVERYONE] });
+                      setEditingZone(0);
+                    }}
+                    disabled={fields.length >= 20}
+                    icon={<Globe className="h-4 w-4" aria-hidden />}
+                  >
+                    Add “Everyone else” zone
+                  </Button>
+                )}
                 <Button variant="outline" onClick={() => setAddZoneOpen(true)} disabled={fields.length >= 20} title={fields.length >= 20 ? 'At most 20 shipping zones.' : undefined} icon={<Plus className="h-4 w-4" aria-hidden />}>
                   Add zone
                 </Button>
+                </span>
               </div>
               {/* L-S3: a zones-level error (zero zones, or more than 20) has no field
                   of its own — show it here instead of only as a toast. */}
@@ -642,16 +705,22 @@ function ShippingForm({ settings }: { settings: Settings }) {
                   the 21st zone fail on save. */}
               {fields.length >= 20 && <p className="mt-1 text-xs text-ink-muted">You have the maximum of 20 zones. Remove one to add another.</p>}
             </div>
-            {fields.map((field, index) => (
+            <ZoneTable
+              editing={editingZone}
+              onEdit={(i) => setEditingZone((cur) => (cur === i ? null : i))}
+              onRemove={(i) => void removeZone(i, form.getValues(`zones.${i}.name`))}
+            />
+            {editingZone !== null && fields[editingZone] && (
               <ZoneCard
-                key={field.fieldId}
-                index={index}
+                key={fields[editingZone].fieldId}
+                index={editingZone}
                 zoneCount={fields.length}
                 currencies={currencies}
                 handling={settings.store.handlingDays}
-                onRemove={() => void removeZone(index, form.getValues(`zones.${index}.name`))}
+                onDone={() => setEditingZone(null)}
+                onRemove={() => void removeZone(editingZone, form.getValues(`zones.${editingZone}.name`))}
               />
-            ))}
+            )}
 
             <FreeShippingSection />
             <UnsupportedSection />
@@ -667,6 +736,15 @@ function ShippingForm({ settings }: { settings: Settings }) {
     </FormProvider>
     </CountryListContext.Provider>
   );
+}
+
+/** Keeps the chosen delivery profile; falls back to the default profile when it is deleted or not chosen yet. */
+function ShippingProfileScope({ settings }: { settings: Settings }) {
+  const profiles = settings.shipping.profiles ?? [];
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  void chosen;
+  const profileId = profiles.find((p) => p.isDefault)?.id ?? profiles[0]?.id;
+  return <ShippingForm key={`${settings.shipping.updatedAt}:${profileId ?? 'default'}`} settings={settings} profileId={profileId} onProfileChange={setChosen} />;
 }
 
 export default function ShippingSettingsPage() {
@@ -687,7 +765,7 @@ export default function ShippingSettingsPage() {
     <ContentLangProvider>
       <PageHeader description="Decide where you ship, what customers pay, and how long delivery takes. Customers see this at checkout." />
       <SettingsScopeNotice className="mb-5" />
-      <SettingsGate cards={4}>{(settings) => <ShippingForm key={settings.shipping.updatedAt} settings={settings} />}</SettingsGate>
+      <SettingsGate cards={4}>{(settings) => <ShippingProfileScope settings={settings} />}</SettingsGate>
     </ContentLangProvider>
   );
 }

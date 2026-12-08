@@ -2,18 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, Layers, Plus, RotateCcw, Save, Send, X } from 'lucide-react';
-import { API_MODE, itemGroupsApi } from '@/api';
+import { Eye, Plus, RotateCcw, Save, Send, X } from 'lucide-react';
+import { API_MODE } from '@/api';
 import { PUBLISH_SIMULATION_TEXT } from '@/components/content/contentMeta';
 import { HomepagePreview } from '@/components/content/HomepagePreview';
-import { ItemGroupsOverview } from '@/components/content/ItemGroupsOverview';
-import { buildHomepageItemGroups } from '@/components/content/itemGroupSections';
 import { HOMEPAGE_LIST_MAX, ProductListEditor } from '@/components/content/ProductListEditor';
 import { PublishStatus } from '@/components/content/PublishStatus';
 import { ReorderControls, useReorderFocus } from '@/components/content/ReorderControls';
 import { useUnsavedChangesGuard } from '@/components/content/useUnsavedChangesGuard';
 import { ImageField, useMediaMap } from '@/components/media/MediaPicker';
-import { Button, ButtonLink, IconButton } from '@/components/ui/Button';
+import { Button, IconButton } from '@/components/ui/Button';
 import { ErrorState, Notice, Skeleton } from '@/components/ui/Feedback';
 import { Switch } from '@/components/ui/Form';
 import { ContentLangProvider, LocalizedField } from '@/components/ui/LocalizedField';
@@ -97,11 +95,9 @@ function HomepageEditor({ doc: loadedDoc }: { doc: Versioned<HomepageContent> })
   const slideFocus = useReorderFocus<HTMLOListElement>(addSlideRef);
 
   const { map: media } = useMediaMap();
-  const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
   const { data: products } = useQuery('products:all', () => productService.all());
   const { data: categories } = useQuery('categories', () => categoryService.list());
   const activeProducts = useMemo(() => (products ?? []).filter((product) => product.status === 'active'), [products]);
-  const itemSections = useMemo(() => buildHomepageItemGroups(itemGroups, products), [itemGroups, products]);
 
   const [busy, setBusy] = useState<null | 'save' | 'publish' | 'discard'>(null);
   const [publishIssues, setPublishIssues] = useState<FieldIssue[]>([]);
@@ -373,18 +369,6 @@ function HomepageEditor({ doc: loadedDoc }: { doc: Versioned<HomepageContent> })
             </Button>
           </Card>
 
-          <Card
-            title="Item groups"
-            description="Product rows shown on the homepage below the hero. Managed from Item Groups and each product's Item Group field."
-            actions={
-              <ButtonLink to="/item-groups" variant="outline" size="sm" icon={<Layers className="h-3.5 w-3.5" aria-hidden />}>
-                Manage item groups
-              </ButtonLink>
-            }
-          >
-            <ItemGroupsOverview sections={itemSections} media={media} loading={!itemGroups || !products} />
-          </Card>
-
           {/* H13: these sections were validated by the schema (and used by the storefront)
               but had no editor — the form silently kept whatever was saved before. */}
           <Card title="Featured categories" description="Category tiles shown on the homepage.">
@@ -511,7 +495,7 @@ function HomepageEditor({ doc: loadedDoc }: { doc: Versioned<HomepageContent> })
           </Button>
         </ActionBar>
 
-        {preview && <HomepagePreview open values={preview} onClose={() => setPreview(null)} media={media} itemSections={itemSections} products={products} categories={categories} />}
+        {preview && <HomepagePreview open values={preview} onClose={() => setPreview(null)} media={media} products={products} categories={categories} />}
       </FormProvider>
     </ContentLangProvider>
   );

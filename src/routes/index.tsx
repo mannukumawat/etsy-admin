@@ -10,7 +10,6 @@ const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const ProductsPage = lazy(() => import('@/pages/products/ProductsPage'));
 const ProductEditorPage = lazy(() => import('@/pages/products/ProductEditorPage'));
 const CategoriesPage = lazy(() => import('@/pages/CategoriesPage'));
-const ItemGroupsPage = lazy(() => import('@/pages/ItemGroupsPage'));
 const InventoryPage = lazy(() => import('@/pages/InventoryPage'));
 const OrdersPage = lazy(() => import('@/pages/orders/OrdersPage'));
 const PaymentRecoveriesPage = lazy(() => import('@/pages/orders/PaymentRecoveriesPage'));
@@ -18,6 +17,9 @@ const OrderDetailPage = lazy(() => import('@/pages/orders/OrderDetailPage'));
 const CustomersPage = lazy(() => import('@/pages/customers/CustomersPage'));
 const CustomerDetailPage = lazy(() => import('@/pages/customers/CustomerDetailPage'));
 const CouponsPage = lazy(() => import('@/pages/CouponsPage'));
+const SalesPage = lazy(() => import('@/pages/SalesPage'));
+const OffersPage = lazy(() => import('@/pages/OffersPage'));
+const AttributesPage = lazy(() => import('@/pages/AttributesPage'));
 const ReviewsPage = lazy(() => import('@/pages/ReviewsPage'));
 const ContactsPage = lazy(() => import('@/pages/ContactsPage'));
 const HelpPage = lazy(() => import('@/pages/HelpPage'));
@@ -36,6 +38,7 @@ const CollectionEditorPage = lazy(() => import('@/pages/collections/CollectionEd
 const StoreSettingsPage = lazy(() => import('@/pages/settings/StoreSettingsPage'));
 const ShippingSettingsPage = lazy(() => import('@/pages/settings/ShippingSettingsPage'));
 const TaxSettingsPage = lazy(() => import('@/pages/settings/TaxSettingsPage'));
+const ProfilesPoliciesPage = lazy(() => import('@/pages/settings/ProfilesPoliciesPage'));
 const CurrencySettingsPage = lazy(() => import('@/pages/settings/CurrencySettingsPage'));
 const LanguagesSettingsPage = lazy(() => import('@/pages/settings/LanguagesSettingsPage'));
 const RegionsSettingsPage = lazy(() => import('@/pages/settings/RegionsSettingsPage'));
@@ -69,13 +72,15 @@ export const router = createBrowserRouter([
       { path: '/products/new', element: <ProductEditorPage /> },
       { path: '/products/:id/edit', element: <ProductEditorPage /> },
       { path: '/categories', element: <CategoriesPage /> },
-      { path: '/item-groups', element: <ItemGroupsPage /> },
+      { path: '/attributes', element: <AttributesPage /> },
       { path: '/inventory', element: <InventoryPage /> },
       { path: '/orders', element: <OrdersPage /> },
       { path: '/orders/:id', element: <OrderDetailPage /> },
       { path: '/orders/payment-recoveries', element: <PaymentRecoveriesPage /> },
       { path: '/customers', element: <CustomersPage /> },
       { path: '/customers/:id', element: <CustomerDetailPage /> },
+      { path: '/sales', element: <SalesPage /> },
+      { path: '/offers', element: <OffersPage /> },
       { path: '/coupons', element: <CouponsPage /> },
       { path: '/reviews', element: <ReviewsPage /> },
       { path: '/contacts', element: <ContactsPage /> },
@@ -99,6 +104,7 @@ export const router = createBrowserRouter([
       { path: '/settings/store', element: <StoreSettingsPage /> },
       { path: '/settings/shipping', element: <ShippingSettingsPage /> },
       { path: '/settings/tax', element: <TaxSettingsPage /> },
+      { path: '/settings/profiles', element: <ProfilesPoliciesPage /> },
       { path: '/settings/currencies', element: <CurrencySettingsPage /> },
       { path: '/settings/languages', element: <LanguagesSettingsPage /> },
       { path: '/settings/regions', element: <RegionsSettingsPage /> },

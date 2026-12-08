@@ -220,7 +220,6 @@ function buildProduct(src: ProductSource, media: MediaAsset[], rng: () => number
     shortDescription: L(src.shortDescription),
     description: L(src.description),
     categoryId: src.categoryId,
-    itemGroupId: null,
     navLinkId: null,
     tags: src.tags,
     basePrice: src.price,
@@ -260,7 +259,6 @@ function extraProducts(media: MediaAsset[], now: Date): Product[] {
     tags: [] as string[],
     options: [] as ProductOption[],
     specs: [],
-    itemGroupId: null as string | null,
     navLinkId: null as string | null,
     returnsAllowed: true,
     exchangeAllowed: true,
@@ -818,6 +816,7 @@ export function buildSeed(now: Date = new Date()): DbState {
       bannerId: `m_banner_${c.id}`,
       displayOrder: (i + 1) * 10,
       isActive: true,
+      parentId: null,
       createdAt: longAgo,
       updatedAt: longAgo,
     };
@@ -831,9 +830,16 @@ export function buildSeed(now: Date = new Date()): DbState {
     bannerId: null,
     displayOrder: 50,
     isActive: false,
+    parentId: null,
     createdAt: addDays(now, -8).toISOString(),
     updatedAt: addDays(now, -8).toISOString(),
   });
+  // A sample two-level branch (empty parent + two sub-categories) so the category tree is visible in mock mode.
+  const rugsStamp = addDays(now, -20).toISOString();
+  const rugCategory = (id: string, name: string, parentId: string | null, displayOrder: number): Category => ({
+    id, slug: id, name: { en: name }, description: { en: '' }, imageId: null, bannerId: null, displayOrder, isActive: true, parentId, createdAt: rugsStamp, updatedAt: rugsStamp,
+  });
+  categories.push(rugCategory('rugs', 'Rugs', null, 60), rugCategory('rugs-runner', 'Runner', 'rugs', 10), rugCategory('rugs-doormat', 'Doormat', 'rugs', 20));
 
   const products = [...PRODUCT_SOURCES.map((s) => buildProduct(s, media, rng, now)), ...extraProducts(media, now)];
   const settings = buildSettings(now);

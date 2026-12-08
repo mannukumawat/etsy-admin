@@ -4,7 +4,6 @@ import { Modal } from '@/components/ui/Dialog';
 import { useSettings } from '@/hooks/misc';
 import type { CategoryWithCount, HomepageContent, LanguageCode, MediaAsset, Product } from '@/types';
 import { cn } from '@/utils/misc';
-import type { HomepageItemGroup } from './itemGroupSections';
 import { LText, MissingText, PreviewBanner } from './PreviewKit';
 
 interface PreviewProps {
@@ -12,7 +11,6 @@ interface PreviewProps {
   onClose: () => void;
   values: HomepageContent;
   media: Map<string, MediaAsset>;
-  itemSections: HomepageItemGroup[];
   products?: Product[];
   categories?: CategoryWithCount[];
 }
@@ -27,7 +25,7 @@ function Img({ asset, className, alt }: { asset: MediaAsset | undefined; classNa
   return <img src={asset.url} alt={alt ?? asset.alt.en} className={cn('object-cover', className)} />;
 }
 
-export function HomepagePreview({ open, onClose, values: v, media, itemSections, products, categories }: PreviewProps) {
+export function HomepagePreview({ open, onClose, values: v, media, products, categories }: PreviewProps) {
   const lang: LanguageCode = 'en';
   const { data: settings } = useSettings();
   const storeName = settings?.store.name ?? 'Your Store';
@@ -158,32 +156,6 @@ export function HomepagePreview({ open, onClose, values: v, media, itemSections,
           </section>
         )}
 
-        {/* Item groups: one product row per group, same as the storefront */}
-        {itemSections.length === 0 ? (
-          <section className="border-t border-sand-200 px-4 py-6 text-[13px] text-ink-muted sm:px-8">No item group rows to show yet.</section>
-        ) : (
-          itemSections.map(({ group, products }) => (
-            <section key={group.id} className="border-t border-sand-200 px-4 py-6 sm:px-8" aria-label={group.nameEn}>
-              <div className="mb-4 flex items-end justify-between gap-3 border-b border-sand-200 pb-3">
-                <h3 className="font-brand text-xl font-semibold text-ink">{group.nameEn}</h3>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-700">View all <ArrowRight className="h-3.5 w-3.5" aria-hidden /></span>
-              </div>
-              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {products.map((p) => {
-                  const img = p.images[0] ? media.get(p.images[0].mediaId) : undefined;
-                  return (
-                    <li key={p.id} className="min-w-0">
-                      <Img asset={img} alt="" className="aspect-square w-full rounded-lg" />
-                      <p className="mt-1.5 overflow-hidden text-[13px] font-medium leading-snug text-ink" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                        <LText value={p.name} lang={lang} />
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))
-        )}
       </div>
     </Modal>
   );

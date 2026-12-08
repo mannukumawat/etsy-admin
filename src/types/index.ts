@@ -55,25 +55,14 @@ export interface Category {
   bannerId: string | null;
   displayOrder: number;
   isActive: boolean;
+  /** Parent category id; null for a top-level category. The tree is two levels deep. */
+  parentId: string | null;
   createdAt: ISODate;
   updatedAt: ISODate;
 }
 
 export interface CategoryWithCount extends Category {
   productCount: number;
-}
-
-export interface ItemGroup {
-  id: string;
-  nameEn: string;
-  nameHi: string;
-  slug: string;
-  position: number;
-  isActive: boolean;
-  imageId: string | null;
-  productCount?: number;
-  createdAt: ISODate;
-  updatedAt: ISODate;
 }
 
 export type ProductStatus = 'draft' | 'active' | 'archived';
@@ -105,6 +94,8 @@ export interface ProductVariant {
   /** USD base currency, minor units. */
   price: Minor;
   salePrice: Minor | null;
+  /** Per-region USD price overrides keyed by ISO-2 country code or 'ROW' (rest of world). Only used while the product has regional pricing on. */
+  regionPrices?: Record<string, Minor | null>;
   stock: number;
   /** Subset of the product's image media ids shown when this variant is selected. */
   imageIds: string[];
@@ -131,7 +122,6 @@ export interface Product {
   categoryId: string | null;
   /** Shared stock pool for the whole product — every variant sells from it. (Mock data may omit it; see totalStock.) */
   stock?: number;
-  itemGroupId?: string | null;
   navLinkId?: string | null;
   /** Optional collection this product belongs to (M-P1). */
   collectionId?: string | null;
@@ -145,17 +135,36 @@ export interface Product {
   baseSalePrice: Minor | null;
   /** Ordered; index 0 is the primary image. */
   images: ProductImage[];
+  /** Up to 2 videos; `position` is the slot in the combined photo+video gallery order. Live API only. */
+  videos?: Array<{ mediaId: string; position: number; posterMediaId: string | null }>;
   options: ProductOption[];
   variants: ProductVariant[];
   weight: { value: number | null; unit: WeightUnit };
   dimensions: { length: number | null; width: number | null; height: number | null; unit: DimensionUnit };
   /** Extra rows such as capacity or chain length. */
   specs: ProductSpec[];
+  /** Buyer-filled custom fields (max 5). Mock data may omit it. */
+  /** Structured attributes `{ attributeId: valueId[] }` (Shape, Room ...). Live API only. */
+  attributes?: Record<string, string[]>;
+  personalisations?: ProductPersonalisation[];
   materials: Localized;
   care: Localized;
+  /** Derived from the product's return policy (live API); mock data stores them directly. */
   returnsAllowed: boolean;
   exchangeAllowed: boolean;
   returnDays: number;
+  /** Return/exchange policy and processing profile ids; null = the store default (live API only). */
+  returnPolicyId?: string | null;
+  /** Opt-in selling options (Phase 7a): 'notify me when it's back' on sold-out, and buyer price offers. */
+  allowRestockRequests?: boolean;
+  allowOffers?: boolean;
+  /** Admin-only: open 'notify me' requests that have not been mailed yet. */
+  pendingRestockRequests?: number;
+  processingProfileId?: string | null;
+  /** Delivery profile id; null = the default profile (live API only). */
+  shippingProfileId?: string | null;
+  /** Domestic and global pricing: variants may carry per-region price overrides (`regionPrices`). */
+  regionalPricingEnabled?: boolean;
   isFeatured: boolean;
   isBestseller: boolean;
   isNew: boolean;
@@ -167,7 +176,10 @@ export interface Product {
 }
 
 /** Payload for create/update: server owns id and timestamps. */
-export type ProductInput = Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'status'>;
+export type ProductInput = Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'status'> & {
+  /** Stock the editor loaded; the server applies `stock` only if the pool still equals it. */
+  stockExpected?: number;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Inventory
@@ -232,7 +244,32 @@ export interface SavedAddress extends Address {
 }
 
 /** Snapshot of the purchased item at order time — never re-read from the live catalogue. */
+export type PersonalisationType = 'text' | 'list';
+export interface PersonalisationOption {
+  id: string;
+  label: string;
+}
+/** A custom field the buyer fills in before adding the product to the cart. */
+export interface ProductPersonalisation {
+  id: string;
+  title: string;
+  type: PersonalisationType;
+  required: boolean;
+  /** Max characters of a text field. */
+  maxLength: number;
+  instructions: string;
+  /** Choices of a list field (max 30). */
+  options: PersonalisationOption[];
+}
+/** What the buyer entered for a personalisation field, saved on the order line. */
+export interface OrderLinePersonalisation {
+  title: string;
+  value: string;
+}
+
 export interface OrderLine {
+  /** Order line id (live API). */
+  id?: string;
   productId: string;
   variantId: string;
   sku: string;
@@ -246,6 +283,8 @@ export interface OrderLine {
   /** Units the customer cancelled / returned (0 when none). */
   cancelledQty?: number;
   returnedQty?: number;
+  /** Buyer's personalisation answers (empty / missing when the product had none). */
+  personalisation?: OrderLinePersonalisation[];
 }
 
 /** Conversion captured when the order was placed: 1 USD = `rate` units of `currency`. */
@@ -277,6 +316,8 @@ export interface Order {
   id: string;
   number: string;
   createdAt: ISODate;
+  /** Ship-by date from the processing profiles of the ordered products (live API only; null for old orders). */
+  dispatchBy?: ISODate | null;
   updatedAt: ISODate;
   customer: {
     kind: 'account' | 'guest';
@@ -559,8 +600,26 @@ export interface ShippingZone {
   express: ShippingMethodRate;
 }
 
-export interface ShippingSettings {
+/** A delivery profile as returned inside the settings document (live API only). */
+export interface ShippingProfileSettings {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  zoneCount: number;
+  /** "IN, US, GB +3" */
+  regions: string;
+  activeListings: number;
+  productCount: number;
   zones: ShippingZone[];
+}
+
+export interface ShippingSettings {
+  /** The DEFAULT profile's zones (profiles[] carries every profile's own zones). */
+  zones: ShippingZone[];
+  /** Delivery profiles (live API only). Missing in mock mode = a single implicit profile. */
+  profiles?: ShippingProfileSettings[];
+  /** On save: which profile's zones are being replaced (omitted = the default profile). */
+  profileId?: string;
   /** Shown at checkout for countries outside every zone; checkout is blocked for them. */
   unsupportedMessage: Localized;
   /** Free-shipping order-value threshold in USD minor units; null = no threshold. */

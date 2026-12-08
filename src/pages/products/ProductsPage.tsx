@@ -17,7 +17,8 @@ import { errorMessage } from '@/services/api';
 import { categoryService } from '@/services/catalogServices';
 import { productService } from '@/services/productService';
 import { downloadImportTemplate, exportProductsExcel, importProductsExcel, type ImportResult } from '@/api/products';
-import { itemGroupsApi, navLinksApi } from '@/api';
+import { navLinksApi } from '@/api';
+import { categoryFilterOptions, categoryPath } from '@/utils/categoryTree';
 import { API_MODE } from '@/api/config';
 import { confirmAction, toast } from '@/store';
 import type { Product, ProductStatus } from '@/types';
@@ -29,12 +30,10 @@ import { priceRange, totalStock } from '@/utils/productRules';
 export default function ProductsPage() {
   usePageMeta('Products', [{ label: 'Catalog' }]);
   const navigate = useNavigate();
-  const list = useListParams(['status', 'category', 'stock', 'flag', 'itemGroup', 'navLink'], { sort: 'updated', dir: 'desc' });
+  const list = useListParams(['status', 'category', 'stock', 'flag', 'navLink'], { sort: 'updated', dir: 'desc' });
   const { data, isLoading, isFetching, error, refetch } = useQuery(`products:list:${list.key}`, () => productService.list(list.query), { keepPrevious: true });
   const { data: categories } = useQuery('categories', () => categoryService.list());
-  const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
   const { data: navLinks } = useQuery('nav-links', () => navLinksApi.fetchNavLinks());
-  const activeItemGroup = list.query.filters?.itemGroup ? itemGroups?.find((g) => g.id === list.query.filters?.itemGroup) : undefined;
   const { data: settings } = useSettings();
   const { map: media } = useMediaMap();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -76,7 +75,7 @@ export default function ProductsPage() {
     }
   };
   const threshold = settings?.store.lowStockThreshold ?? 5;
-  const catName = useMemo(() => new Map((categories ?? []).map((c) => [c.id, c.name.en])), [categories]);
+  const catName = useMemo(() => new Map((categories ?? []).map((c) => [c.id, categoryPath(categories ?? [], c.id) ?? c.name.en])), [categories]);
 
   const refresh = () => invalidate('products', 'product:', 'inventory', 'dashboard', 'categories', 'media');
 
@@ -211,6 +210,7 @@ export default function ProductsPage() {
         const worst = states.includes('out') ? 'out' : states.includes('low') ? 'low' : 'in';
         return (
           <div className="flex items-center justify-end gap-2">
+            {(p.pendingRestockRequests ?? 0) > 0 && <span className="text-xs text-brand-700" title="Shoppers waiting for a restock email">{p.pendingRestockRequests} waiting</span>}
             <span className="num">{totalStock(p)}</span>
             {worst !== 'in' && <StockBadge state={worst} />}
           </div>
@@ -268,7 +268,7 @@ export default function ProductsPage() {
             <Button
               variant="ghost"
               icon={<Download className="h-4 w-4" aria-hidden />}
-              onClick={() => void handleDownload(() => exportProductsExcel(API_MODE ? { q: list.query.q || undefined, status: list.query.filters?.status as ProductStatus | undefined, category: list.query.filters?.category, stock: list.query.filters?.stock as 'in' | 'low' | 'out' | undefined, flag: list.query.filters?.flag as 'featured' | 'bestseller' | 'new' | undefined, itemGroup: list.query.filters?.itemGroup, navLink: list.query.filters?.navLink, sort: (list.query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order', dir: list.query.dir ?? 'desc' } : {}))}
+              onClick={() => void handleDownload(() => exportProductsExcel(API_MODE ? { q: list.query.q || undefined, status: list.query.filters?.status as ProductStatus | undefined, category: list.query.filters?.category, stock: list.query.filters?.stock as 'in' | 'low' | 'out' | undefined, flag: list.query.filters?.flag as 'featured' | 'bestseller' | 'new' | undefined, navLink: list.query.filters?.navLink, sort: (list.query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order', dir: list.query.dir ?? 'desc' } : {}))}
               disabled={!API_MODE}
               title={!API_MODE ? 'Export needs the live backend — unavailable in demo mode.' : undefined}
             >
@@ -284,12 +284,6 @@ export default function ProductsPage() {
           </div>
         }
       />
-      {activeItemGroup && (
-        <Notice tone="info" className="mb-4">
-          Showing products in item group: <strong>{activeItemGroup.nameEn}</strong>
-          <Button size="xs" variant="ghost" className="ml-3" onClick={() => list.update({ itemGroup: null })}>Clear filter</Button>
-        </Notice>
-      )}
       {importReport && (
         <Notice
           tone={importReport.errors.length ? 'warning' : 'success'}
@@ -336,10 +330,9 @@ export default function ProductsPage() {
           visibleFilterCount={4}
           filters={[
             { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'draft', label: 'Draft' }, { value: 'archived', label: 'Archived' }] },
-            { key: 'category', label: 'Category', options: (categories ?? []).map((c) => ({ value: c.id, label: c.name.en })) },
+            { key: 'category', label: 'Category', options: categoryFilterOptions(categories ?? []) },
             { key: 'stock', label: 'Stock', options: [{ value: 'in', label: 'In stock' }, { value: 'low', label: 'Low stock' }, { value: 'out', label: 'Out of stock' }] },
             { key: 'flag', label: 'Flag', options: [{ value: 'featured', label: 'Featured' }, { value: 'bestseller', label: 'Bestseller' }, { value: 'new', label: 'New arrival' }] },
-            { key: 'itemGroup', label: 'Item group', options: (itemGroups ?? []).map((g) => ({ value: g.id, label: g.nameEn })) },
             { key: 'navLink', label: 'Nav link', options: (navLinks ?? []).map((n) => ({ value: n.id, label: n.label.en })) },
           ]}
           values={list.query.filters}

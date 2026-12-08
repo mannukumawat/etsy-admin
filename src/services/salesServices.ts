@@ -47,7 +47,7 @@ const fmt = (o: Order, minor: number) => formatWithCode(minor, o.currency);
 function orderListConfig() {
   return {
     search: (o: Order) => `${o.number} ${o.customer.name} ${o.customer.email}`,
-    sorts: { date: (o: Order) => o.createdAt, total: (o: Order) => toUsd(o.total, o.rateSnapshot.rate), number: (o: Order) => o.number },
+    sorts: { date: (o: Order) => o.createdAt, total: (o: Order) => toUsd(o.total, o.rateSnapshot.rate), number: (o: Order) => o.number, dispatch: (o: Order) => o.dispatchBy ?? '9999' },
     filters: {
       payment: (o: Order, v: string) => o.payment.status === v,
       fulfilment: (o: Order, v: string) => o.fulfilment.status === v,

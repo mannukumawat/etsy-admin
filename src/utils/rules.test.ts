@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Coupon, Order, ProductInput, ProductOption } from '@/types';
+import { conditionsOfReturn, presetValueFor, policySummary, processingLabel, validateProcessingRange } from './profileRules';
 import { couponState, evaluateCoupon, validateCoupon } from './couponRules';
 import { MAX_STOCK_PER_VARIANT, applyAdjustment, reasonLabel, stockState } from './inventoryRules';
 import { regionOptions } from '../components/settings/countryNames';
 import { computeDashboard } from './metrics';
 import { convertFromUsd, formatMoney, toUsd } from './money';
 import { checkCancel, checkRefund, checkTransition, nextFulfilment, paymentAfterRefund, refundableAmount } from './orderRules';
+import { categoryFilterOptions, categoryPath, categoryScope, flattenCategories } from './categoryTree';
 import { optionCombos, syncVariants, validateProduct, variantLabel } from './productRules';
 
 const L = (en: string, hi = '') => ({ en, hi });
@@ -51,7 +53,7 @@ function baseProduct(over: Partial<ProductInput> = {}): ProductInput {
   };
 }
 
-const ctx = (others: Parameters<typeof validateProduct>[1]['others'] = [], intent: 'draft' | 'active' = 'active') => ({ intent, others, categories: [{ id: 'ceramics' }] });
+const ctx = (others: Parameters<typeof validateProduct>[1]['others'] = [], intent: 'draft' | 'active' = 'active') => ({ intent, others, categories: [{ id: 'ceramics', parentId: null }, { id: 'rugs', parentId: null }, { id: 'rugs-runner', parentId: 'rugs' }] });
 const paths = (issues: { path: string }[]) => issues.map((i) => i.path);
 
 describe('product rules: variants and SKUs', () => {
@@ -325,5 +327,64 @@ describe('money', () => {
     expect(toUsd(235200, 84)).toBe(2800);
     expect(formatMoney(235200, 'INR')).toBe('₹2,352');
     expect(formatMoney(2576, 'EUR')).toBe('€25.76');
+  });
+});
+
+describe('category tree helpers', () => {
+  const cat = (id: string, name: string, parentId: string | null, displayOrder = 0) => ({ id, slug: id, name: { en: name }, description: { en: '' }, imageId: null, bannerId: null, displayOrder, isActive: true, parentId, createdAt: '', updatedAt: '' });
+  const tree = [cat('b', 'Bags', null, 20), cat('r', 'Rugs', null, 10), cat('r2', 'Doormat', 'r', 20), cat('r1', 'Runner', 'r', 10)];
+
+  it('flattens parents followed by their ordered children and marks parents with children as not selectable', () => {
+    const rows = flattenCategories(tree);
+    expect(rows.map((r) => r.label)).toEqual(['Rugs', 'Rugs › Runner', 'Rugs › Doormat', 'Bags']);
+    expect(rows.map((r) => r.selectable)).toEqual([false, true, true, true]);
+  });
+
+  it('scopes a parent filter to its sub-categories and builds readable paths and options', () => {
+    expect([...categoryScope(tree, 'r')].sort()).toEqual(['r', 'r1', 'r2']);
+    expect([...categoryScope(tree, 'r1')]).toEqual(['r1']);
+    expect(categoryPath(tree, 'r1')).toBe('Rugs › Runner');
+    expect(categoryFilterOptions(tree)[1]).toEqual({ value: 'r1', label: '— Runner' });
+  });
+
+  it('rejects a product on a category that has sub-categories', () => {
+    const p = baseProduct({ categoryId: 'rugs' });
+    expect(paths(validateProduct(p, ctx()))).toContain('categoryId');
+    expect(paths(validateProduct(baseProduct({ categoryId: 'rugs-runner' }), ctx()))).not.toContain('categoryId');
+  });
+});
+
+
+describe('profile and policy rules (Phase 5)', () => {
+  it('labels processing ranges like the backend', () => {
+    expect(processingLabel(1, 1, 'days')).toBe('1 day');
+    expect(processingLabel(1, 2, 'days')).toBe('1-2 days');
+    expect(processingLabel(2, 3, 'weeks')).toBe('2-3 weeks');
+    expect(processingLabel(1, 1, 'weeks')).toBe('1 week');
+  });
+
+  it('matches presets and falls back to custom', () => {
+    expect(presetValueFor(3, 5, 'days')).toBe('3-5');
+    expect(presetValueFor(2, 4, 'days')).toBe('custom');
+    expect(presetValueFor(1, 2, 'weeks')).toBe('custom');
+  });
+
+  it('validates processing ranges', () => {
+    expect(validateProcessingRange(1, 3, 'days')).toEqual({});
+    expect(validateProcessingRange(0, 3, 'days').minDays).toBeTruthy();
+    expect(validateProcessingRange(5, 3, 'days').maxDays).toMatch(/cannot be shorter/);
+    expect(validateProcessingRange(1, 91, 'days').maxDays).toMatch(/At most 90/);
+    expect(validateProcessingRange(1, 13, 'weeks').maxDays).toMatch(/At most 12/);
+  });
+
+  it('builds the conditions of return bullets', () => {
+    const both = conditionsOfReturn(true, true, 30);
+    expect(both[0]).toBe('Buyer can return or exchange this item');
+    expect(both[1]).toBe('Buyer must return item within 30 days of delivery');
+    expect(both).toHaveLength(4);
+    expect(conditionsOfReturn(false, false, 30)).toEqual(['Returns and exchanges are not accepted for this item']);
+    expect(conditionsOfReturn(false, true, 14)[1]).toBe('Buyer must exchange item within 14 days of delivery');
+    expect(policySummary(true, true, 30)).toBe('Returns and exchanges 30 days');
+    expect(policySummary(true, false, 7)).toBe('Returns only 7 days');
   });
 });

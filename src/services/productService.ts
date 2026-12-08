@@ -1,4 +1,5 @@
 import type { ListQuery, ListResult, Product, ProductInput, ProductStatus, StockAdjustment } from '@/types';
+import { categoryScope } from '@/utils/categoryTree';
 import { stockState } from '@/utils/inventoryRules';
 import { newId } from '@/utils/misc';
 import { priceRange, totalStock, validateProduct, variantLabel } from '@/utils/productRules';
@@ -70,14 +71,13 @@ function listConfig(threshold: number): ListConfig<Product> {
     },
     filters: {
       status: (p, v) => p.status === v,
-      category: (p, v) => p.categoryId === v,
+      category: (p, v) => !!p.categoryId && categoryScope(db.categories, v).has(p.categoryId),
       stock: (p, v) => {
         // Stock is one pool per product, so the state is the pool's state.
         const state = stockState(totalStock(p), threshold);
         return v === 'out' ? state === 'out' : v === 'low' ? state === 'low' : state === 'in';
       },
       flag: (p, v) => (v === 'featured' ? p.isFeatured : v === 'bestseller' ? p.isBestseller : v === 'new' ? p.isNew : true),
-      itemGroup: (p, v) => p.itemGroupId === v,
     },
     defaultSort: 'updated',
     defaultDir: 'desc',
@@ -103,7 +103,6 @@ export const productService = {
           flag: f.flag as 'featured' | 'bestseller' | 'new' | undefined,
           sort: (query.sort ?? 'updated') as 'name' | 'price' | 'stock' | 'updated' | 'order',
           dir: query.dir ?? 'desc',
-          itemGroup: f.itemGroup,
           navLink: f.navLink,
           page: query.page ?? 1,
           pageSize: query.pageSize ?? 20,
@@ -222,7 +221,6 @@ export const productService = {
         category: f.category,
         stock: f.stock as 'in' | 'low' | 'out' | undefined,
         flag: f.flag as 'featured' | 'bestseller' | 'new' | undefined,
-        itemGroup: f.itemGroup,
       });
     }
     return mockRequest(() => {

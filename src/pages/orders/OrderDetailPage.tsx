@@ -94,8 +94,9 @@ function ItemsCard({ order }: { order: Order }) {
   return (
     <Card title={`Items (${itemCount(order)})`} description="Prices and product details are a snapshot from checkout — later catalogue changes don’t affect this order.">
       <ul className="-mt-2 divide-y divide-sand-200/70">
-        {order.lines.map((line) => (
-          <li key={`${line.variantId}-${line.sku}`} className="flex gap-3 py-3">
+        {order.lines.map((line, index) => (
+          // The same variant can appear twice with different personalisation, so the variant alone is not a unique key.
+          <li key={line.id ?? `${line.variantId}-${line.sku}-${index}`} className="flex gap-3 py-3">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-sand-200 bg-sand-100">
               {line.imageUrl ? <img src={line.imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : <Package className="h-5 w-5 text-ink-faint" aria-hidden />}
             </div>
@@ -104,6 +105,16 @@ function ItemsCard({ order }: { order: Order }) {
                 <p className="break-words font-medium text-ink">{line.name.en}</p>
                 {line.variantLabel && <p className="text-xs text-ink-soft">{line.variantLabel}</p>}
                 <p className="break-all font-mono text-xs text-ink-muted">SKU {line.sku}</p>
+                {(line.personalisation?.length ?? 0) > 0 && (
+                  <dl className="mt-1.5 space-y-0.5 rounded-md border border-brand-200 bg-brand-50 px-2 py-1.5 text-xs" aria-label="Personalisation">
+                    {line.personalisation!.map((p, i) => (
+                      <div key={`${p.title}-${i}`} className="flex gap-1.5">
+                        <dt className="shrink-0 font-semibold text-ink-soft">{p.title}:</dt>
+                        <dd className="min-w-0 whitespace-pre-wrap break-words text-ink">{p.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 {(line.cancelledQty ?? 0) > 0 && (
                   <p className="mt-1 inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800">
                     Customer cancelled {line.cancelledQty} of {line.quantity}
@@ -602,6 +613,7 @@ export default function OrderDetailPage() {
               <span className="text-[15px] font-semibold text-ink">{order.number}</span>
               <span>
                 Placed <time dateTime={order.createdAt}>{formatDateTime(order.createdAt)}</time> · {pluralize(itemCount(order), 'item')} ·{' '}
+                {order.dispatchBy && <>Dispatch by <time dateTime={order.dispatchBy}>{formatDateTime(order.dispatchBy)}</time> · </>}
                 <span className="num font-medium text-ink">{formatWithCode(order.total, order.currency)}</span>
               </span>
             </div>

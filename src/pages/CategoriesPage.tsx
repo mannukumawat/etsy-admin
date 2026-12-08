@@ -3,7 +3,7 @@ import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
-import { FolderPlus, FolderTree, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderPlus, FolderTree, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ImageField, useMediaMap } from '@/components/media/MediaPicker';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, Drawer } from '@/components/ui/Dialog';
@@ -20,6 +20,7 @@ import { toast } from '@/store';
 import type { CategoryWithCount } from '@/types';
 import { applyServerErrors, localized, num } from '@/utils/forms';
 import { slugify, SLUG_RE } from '@/utils/misc';
+import { flattenCategories } from '@/utils/categoryTree';
 
 const schema = z.object({
   name: localized(true, 60),
@@ -29,19 +30,23 @@ const schema = z.object({
   bannerId: z.string().nullable(),
   displayOrder: z.number({ invalid_type_error: 'Enter a number.' }).int('Use a whole number.').min(0, 'Use 0 or more.'),
   isActive: z.boolean(),
+  parentId: z.string().nullable(),
 });
 type Values = z.infer<typeof schema>;
 
-const empty: Values = { name: { en: '' }, description: { en: '' }, slug: '', imageId: null, bannerId: null, displayOrder: 0, isActive: true };
+const empty: Values = { name: { en: '' }, description: { en: '' }, slug: '', imageId: null, bannerId: null, displayOrder: 0, isActive: true, parentId: null };
 
-function CategoryForm({ category, nextOrder, onDone }: { category: CategoryWithCount | null; nextOrder: number; onDone: () => void }) {
+function CategoryForm({ category, parentId, all, nextOrder, onDone }: { category: CategoryWithCount | null; parentId: string | null; all: CategoryWithCount[]; nextOrder: number; onDone: () => void }) {
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: category
-      ? { name: category.name, description: category.description, slug: category.slug, imageId: category.imageId, bannerId: category.bannerId, displayOrder: category.displayOrder, isActive: category.isActive }
-      : { ...empty, displayOrder: nextOrder },
+      ? { name: category.name, description: category.description, slug: category.slug, imageId: category.imageId, bannerId: category.bannerId, displayOrder: category.displayOrder, isActive: category.isActive, parentId: category.parentId }
+      : { ...empty, displayOrder: nextOrder, parentId },
   });
   const { register, handleSubmit, setError, setValue, control, formState } = form;
+  const hasChildren = !!category && all.some((c) => c.parentId === category.id);
+  // Only top-level categories can be parents (2 levels), and never the category itself.
+  const parentOptions = all.filter((c) => !c.parentId && c.id !== category?.id);
   const [slugTouched, setSlugTouched] = useState(!!category);
   const nameEn = useWatch({ control, name: 'name.en' });
   useEffect(() => {
@@ -64,6 +69,24 @@ function CategoryForm({ category, nextOrder, onDone }: { category: CategoryWithC
   return (
     <FormProvider {...form}>
       <form id="category-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+        <Controller
+          control={control}
+          name="parentId"
+          render={({ field }) => (
+            <SelectField
+              id="cat-parent"
+              label="Parent category"
+              hint={hasChildren ? 'This category has sub-categories, so it must stay top-level.' : 'Leave empty for a top-level category. Categories can be two levels deep.'}
+              disabled={hasChildren}
+              error={formState.errors.parentId?.message}
+              value={field.value ?? ''}
+              onChange={(e) => field.onChange(e.target.value || null)}
+            >
+              <option value="">None (top-level)</option>
+              {parentOptions.map((c) => <option key={c.id} value={c.id}>{c.name.en}</option>)}
+            </SelectField>
+          )}
+        />
         <LocalizedField name="name" label="Name" required maxLength={60} />
         <LocalizedField name="description" label="Description" multiline rows={3} maxLength={300} />
         <TextField
@@ -88,11 +111,15 @@ export default function CategoriesPage() {
   const { data, isLoading, error, refetch } = useQuery('categories', () => categoryService.list());
   const { map: media } = useMediaMap();
   const [editing, setEditing] = useState<CategoryWithCount | 'new' | null>(null);
+  const [newParentId, setNewParentId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState<CategoryWithCount | null>(null);
   const [reassignTo, setReassignTo] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const nextOrder = Math.max(0, ...(data ?? []).map((c) => c.displayOrder)) + 10;
+  const rows = flattenCategories(data ?? []);
+  const nextOrder = Math.max(0, ...(data ?? []).filter((c) => (editing === 'new' ? c.parentId === newParentId : true)).map((c) => c.displayOrder)) + 10;
+  const toggle = (id: string) => setCollapsed((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const confirmDelete = async () => {
     if (!deleting) return;
@@ -110,9 +137,9 @@ export default function CategoriesPage() {
   return (
     <ContentLangProvider>
       <PageHeader
-        description="Categories drive storefront navigation, the homepage category circles and shop filters. IDs stay stable when you rename or re-slug."
+        description="Categories drive storefront navigation, the homepage category circles and shop filters. A category can have sub-categories (two levels); products go in the sub-category. IDs stay stable when you rename or re-slug."
         actions={
-          <Button icon={<FolderPlus className="h-4 w-4" aria-hidden />} onClick={() => setEditing('new')}>
+          <Button icon={<FolderPlus className="h-4 w-4" aria-hidden />} onClick={() => { setNewParentId(null); setEditing('new'); }}>
             Add category
           </Button>
         }
@@ -123,19 +150,26 @@ export default function CategoriesPage() {
         ) : isLoading ? (
           <div className="space-y-3 p-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-14" />)}</div>
         ) : !data?.length ? (
-          <EmptyState icon={<FolderTree className="h-6 w-6" aria-hidden />} title="No categories yet" action={<Button onClick={() => setEditing('new')}>Add category</Button>} />
+          <EmptyState icon={<FolderTree className="h-6 w-6" aria-hidden />} title="No categories yet" action={<Button onClick={() => { setNewParentId(null); setEditing('new'); }}>Add category</Button>} />
         ) : (
           <ul className="divide-y divide-sand-200">
-            {data.map((c) => {
+            {rows.filter((r) => r.depth === 0 || !collapsed.has(r.category.parentId ?? '')).map((r) => {
+              const c = r.category;
               const img = c.imageId ? media.get(c.imageId) : undefined;
               return (
-                <li key={c.id} className="flex items-center gap-4 px-4 py-3">
-                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-sand-200 bg-sand-100">{img && <img src={img.url} alt="" className="h-full w-full object-cover" />}</div>
+                <li key={c.id} className={`flex items-center gap-4 px-4 py-3 ${r.depth === 1 ? 'bg-sand-50 pl-12' : ''}`}>
+                  {r.depth === 0 && r.children.length > 0 ? (
+                    <button type="button" aria-label={collapsed.has(c.id) ? `Expand ${c.name.en}` : `Collapse ${c.name.en}`} aria-expanded={!collapsed.has(c.id)} onClick={() => toggle(c.id)} className="-mr-2 rounded p-1 text-ink-muted hover:bg-sand-100">
+                      {collapsed.has(c.id) ? <ChevronRight className="h-4 w-4" aria-hidden /> : <ChevronDown className="h-4 w-4" aria-hidden />}
+                    </button>
+                  ) : r.depth === 0 ? <span className="w-6" /> : null}
+                  <div className={`shrink-0 overflow-hidden rounded-full border border-sand-200 bg-sand-100 ${r.depth === 1 ? 'h-9 w-9' : 'h-12 w-12'}`}>{img && <img src={img.url} alt="" className="h-full w-full object-cover" />}</div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" className="font-medium text-ink hover:underline" onClick={() => setEditing(c)}>
                         {c.name.en}
                       </button>
+                      {r.children.length > 0 && <Badge tone="muted">{r.children.length} sub-categor{r.children.length === 1 ? 'y' : 'ies'}</Badge>}
                       {!c.isActive && <Badge tone="muted">Inactive</Badge>}
                     </div>
                     <p className="truncate text-xs text-ink-muted">
@@ -149,6 +183,9 @@ export default function CategoriesPage() {
                     label={`Actions for ${c.name.en}`}
                     items={[
                       { label: 'Edit', icon: <Pencil className="h-4 w-4" aria-hidden />, onSelect: () => setEditing(c) },
+                      ...(r.depth === 0 && c.productCount === 0
+                        ? [{ label: 'Add sub-category', icon: <Plus className="h-4 w-4" aria-hidden />, onSelect: () => { setNewParentId(c.id); setEditing('new'); } }]
+                        : []),
                       {
                         label: 'Delete…',
                         icon: <Trash2 className="h-4 w-4" aria-hidden />,
@@ -171,7 +208,7 @@ export default function CategoriesPage() {
       <Drawer
         open={editing !== null}
         onClose={() => setEditing(null)}
-        title={editing === 'new' ? 'Add category' : `Edit ${editing?.name.en ?? ''}`}
+        title={editing === 'new' ? (newParentId ? 'Add sub-category' : 'Add category') : `Edit ${editing?.name.en ?? ''}`}
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setEditing(null)}>
@@ -183,7 +220,7 @@ export default function CategoriesPage() {
           </div>
         }
       >
-        {editing !== null && <CategoryForm key={editing === 'new' ? 'new' : editing.id} category={editing === 'new' ? null : editing} nextOrder={nextOrder} onDone={() => setEditing(null)} />}
+        {editing !== null && <CategoryForm key={editing === 'new' ? `new-${newParentId ?? 'root'}` : editing.id} category={editing === 'new' ? null : editing} parentId={newParentId} all={data ?? []} nextOrder={nextOrder} onDone={() => setEditing(null)} />}
       </Drawer>
 
       <ConfirmDialog
@@ -202,12 +239,12 @@ export default function CategoriesPage() {
             </Notice>
             <SelectField label="Move products to" required value={reassignTo} onChange={(e) => setReassignTo(e.target.value)}>
               <option value="">Select a category…</option>
-              {(data ?? [])
-                .filter((c) => c.id !== deleting.id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name.en}
-                    {c.isActive ? '' : ' (inactive)'}
+              {flattenCategories(data ?? [])
+                .filter((r) => r.selectable && r.category.id !== deleting.id)
+                .map((r) => (
+                  <option key={r.category.id} value={r.category.id}>
+                    {r.label}
+                    {r.category.isActive ? '' : ' (inactive)'}
                   </option>
                 ))}
             </SelectField>

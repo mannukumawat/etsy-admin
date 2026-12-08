@@ -19,7 +19,14 @@ import { formatDate } from '@/utils/dates';
 import { formatWithCode } from '@/utils/money';
 import { FULFILMENT_LABEL, PAYMENT_LABEL } from '@/utils/orderRules';
 
-const FILTER_KEYS = ['payment', 'fulfilment', 'currency', 'customer', 'from', 'to', 'pending', 'paidOnly'];
+const FILTER_KEYS = ['payment', 'fulfilment', 'currency', 'customer', 'from', 'to', 'pending', 'paidOnly', 'dispatch'];
+
+const DISPATCH_OPTIONS = [
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'today', label: 'Today' },
+  { value: 'tomorrow', label: 'Tomorrow' },
+  { value: 'week', label: 'Within a week' },
+];
 const FALLBACK_CURRENCIES = ['USD', 'INR', 'EUR', 'GBP'];
 const PAYMENT_ORDER: PaymentStatus[] = ['unpaid', 'paid', 'partially_refunded', 'refunded', 'failed'];
 const FULFILMENT_ORDER: FulfilmentStatus[] = ['unfulfilled', 'processing', 'shipped', 'delivered', 'cancelled'];
@@ -121,6 +128,22 @@ export default function OrdersPage() {
       ),
     },
     { key: 'fulfilment', header: 'Fulfilment', cell: (o) => <FulfilmentBadge status={o.fulfilment.status} /> },
+    {
+      key: 'dispatch',
+      header: 'Dispatch by',
+      sortKey: 'dispatch',
+      hideBelow: 'md',
+      cell: (o) => {
+        if (!o.dispatchBy) return <span className="text-ink-faint">—</span>;
+        const pending = o.fulfilment.status === 'unfulfilled' || o.fulfilment.status === 'processing';
+        const overdue = pending && new Date(o.dispatchBy).getTime() < Date.now();
+        return (
+          <span className={overdue ? 'whitespace-nowrap font-medium text-red-700' : 'whitespace-nowrap text-ink-soft'} title={overdue ? 'Past its dispatch-by date' : undefined}>
+            {formatDate(o.dispatchBy)}{overdue && ' · overdue'}
+          </span>
+        );
+      },
+    },
   ];
 
   return (
@@ -166,6 +189,7 @@ export default function OrdersPage() {
             ...(tab === 'all' ? [{ key: 'fulfilment', label: 'Fulfilment', options: FULFILMENT_ORDER.map((s) => ({ value: s, label: FULFILMENT_LABEL[s] })) }] : []),
             { key: 'currency', label: 'Currency', options: currencies.map((c) => ({ value: c, label: c })) },
             { key: 'customer', label: 'Customer', options: [{ value: 'account', label: 'Account' }, { value: 'guest', label: 'Guest' }] },
+            { key: 'dispatch', label: 'Dispatch by', options: DISPATCH_OPTIONS },
           ]}
           values={f}
           onFilter={(k, v) => list.update({ [k]: v })}

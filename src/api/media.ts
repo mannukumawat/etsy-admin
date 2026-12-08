@@ -42,3 +42,11 @@ export function uploadMediaFile(file: File, alt: Localized): Promise<MediaAsset>
   form.append('altEn', alt.en);
   return apiClient.post<MediaAsset>('/api/admin/media', form);
 }
+
+/** Uploads one product video (multipart; videos are too big for the base64 JSON route). */
+export function uploadVideoFile(file: File, alt: string): Promise<MediaAsset> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  form.append('alt', alt);
+  return apiClient.post<MediaAsset>('/api/admin/media/video', form);
+}

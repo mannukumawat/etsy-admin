@@ -1,6 +1,7 @@
 import type { AdjustmentMode, AdjustmentReason, Category, CategoryWithCount, InventoryRow, ListQuery, ListResult, StockAdjustment } from '@/types';
 import { applyAdjustment, stockState } from '@/utils/inventoryRules';
 import { newId, SLUG_RE } from '@/utils/misc';
+import { categoryScope } from '@/utils/categoryTree';
 import { variantLabel } from '@/utils/productRules';
 import { ApiError, mockRequest, validationError, type FieldIssue } from './api';
 import { API_MODE, categoriesApi, inventoryApi } from '@/api';
@@ -22,6 +23,16 @@ function checkCategory(input: CategoryInput, selfId?: string) {
   for (const key of ['imageId', 'bannerId'] as const) {
     const id = input[key];
     if (id && !db.media.some((m) => m.id === id)) issues.push({ path: key, message: 'Selected image no longer exists.' });
+  }
+  // Two-level tree: the parent must be an existing top-level category without products, and a
+  // category that already has sub-categories cannot become a sub-category itself.
+  if (input.parentId) {
+    const parent = db.categories.find((c) => c.id === input.parentId);
+    if (input.parentId === selfId) issues.push({ path: 'parentId', message: 'A category cannot be its own parent.' });
+    else if (!parent) issues.push({ path: 'parentId', message: 'Choose an existing category.' });
+    else if (parent.parentId) issues.push({ path: 'parentId', message: 'Parent must be a top-level category.' });
+    else if (db.products.some((p) => p.categoryId === parent.id)) issues.push({ path: 'parentId', message: 'Parent has products. Move them to a sub-category first.' });
+    if (selfId && db.categories.some((c) => c.parentId === selfId)) issues.push({ path: 'parentId', message: 'This category has sub-categories. Move or delete them first.' });
   }
   if (issues.length) throw validationError(issues);
 }
@@ -62,10 +73,13 @@ export const categoryService = {
     return mockRequest(() => {
       const cat = db.categories.find((c) => c.id === id);
       if (!cat) throw new ApiError('not_found', 'Category not found.');
+      const childCount = db.categories.filter((c) => c.parentId === id).length;
+      if (childCount) throw new ApiError('in_use', `This category has ${childCount} sub-categor${childCount === 1 ? 'y' : 'ies'}. Delete or move them first.`);
       const assigned = db.products.filter((p) => p.categoryId === id);
       if (assigned.length) {
         if (!reassignTo) throw new ApiError('in_use', `${assigned.length} products use this category. Choose another category for them first.`, [], { productCount: assigned.length });
         if (reassignTo === id || !db.categories.some((c) => c.id === reassignTo)) throw validationError([{ path: 'reassignTo', message: 'Choose a different, existing category.' }]);
+        if (db.categories.some((c) => c.parentId === reassignTo)) throw validationError([{ path: 'reassignTo', message: 'Choose a sub-category (this category has sub-categories).' }]);
         const now = nowIso();
         assigned.forEach((p) => {
           p.categoryId = reassignTo;
@@ -118,7 +132,7 @@ function inventoryListConfig(threshold: number): ListConfig<InventoryRow> {
     sorts: { stock: (r) => r.stock, sku: (r) => r.sku, product: (r) => r.productName.en, adjusted: (r) => r.lastAdjustedAt ?? '' },
     filters: {
       stock: (r, v) => stockState(r.stock, threshold) === v,
-      category: (r, v) => r.categoryId === v,
+      category: (r, v) => !!r.categoryId && categoryScope(db.categories, v).has(r.categoryId),
       status: (r, v) => r.productStatus === v,
     },
     defaultSort: 'stock',
@@ -143,7 +157,6 @@ export const inventoryService = {
           stock: query.filters?.stock,
           category: query.filters?.category,
           status: query.filters?.status,
-          itemGroup: query.filters?.itemGroup,
           navLink: query.filters?.navLink,
           sort,
           dir: query.dir,

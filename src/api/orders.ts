@@ -16,6 +16,7 @@ export async function fetchOrders(query: ListQuery = {}, signal?: AbortSignal): 
       to: query.filters?.to,
       pending: query.filters?.pending,
       paidOnly: query.filters?.paidOnly,
+      dispatch: query.filters?.dispatch,
       sort: query.sort,
       dir: query.dir,
       page: query.page,

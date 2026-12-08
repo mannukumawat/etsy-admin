@@ -16,7 +16,10 @@ import { usePageMeta, useSettings } from '@/hooks/misc';
 import { invalidate, useQuery } from '@/hooks/useQuery';
 import { ApiError, errorMessage } from '@/services/api';
 import { categoryService } from '@/services/catalogServices';
-import { API_MODE, collectionsApi, itemGroupsApi, navLinksApi, productsApi } from '@/api';
+import { CategoryPicker } from '@/components/ui/CategoryPicker';
+import { ProcessingProfileCard, ReturnPolicyCard } from '@/components/products/ProfilePolicyCards';
+import { ShippingProfileCard } from '@/components/products/ShippingProfileCard';
+import { API_MODE, collectionsApi, navLinksApi, productsApi, restockRequestsApi } from '@/api';
 import { mediaService } from '@/services/contentServices';
 import { productService } from '@/services/productService';
 import { confirmAction, toast } from '@/store';
@@ -26,6 +29,21 @@ import { localized, num, numOrNull } from '@/utils/forms';
 import { stockState } from '@/utils/inventoryRules';
 import { cn, newId, slugify, SLUG_RE } from '@/utils/misc';
 import { convertFromUsd, formatWithCode, toMajor, toMinor } from '@/utils/money';
+import { categoryPath } from '@/utils/categoryTree';
+import { regionColumns, regionPricesFromForm, regionPricesToForm, usedRegionKeys } from '@/utils/regionalPricing';
+import {
+  MAX_PERSONALISATIONS,
+  MAX_PERSONALISATION_OPTIONS,
+  PERSONALISATION_INSTRUCTIONS_MAX,
+  PERSONALISATION_MAX_TEXT_LENGTH,
+  PERSONALISATION_OPTION_MAX,
+  PERSONALISATION_TITLE_ERROR,
+  PERSONALISATION_TITLE_MAX,
+} from '@/utils/personalisation';
+import { AttributesCard } from './AttributesCard';
+import { VideosSection } from './VideosSection';
+import { MAX_PRODUCT_VIDEOS } from '@/utils/video';
+import { PersonalisationCard } from './PersonalisationCard';
 import { comboKey, optionCombos, syncVariants, validateProduct, variantLabel, type Issue } from '@/utils/productRules';
 
 // ---------------------------------------------------------------------------------------------
@@ -37,22 +55,24 @@ const optionalMoney = z.number().positive('Must be above zero, or leave empty.')
 const dim = z.number().min(0, 'Cannot be negative.').nullable();
 
 const schema = z.object({
-  name: localized(true, 120),
+  name: localized(true, 140),
   shortDescription: localized(false, 200),
   description: localized(false, 5000),
   materials: localized(false, 500),
   care: localized(false, 1000),
   slug: z.string().trim().regex(SLUG_RE, 'Use lowercase letters, numbers and single hyphens.'),
   categoryId: z.string().optional().nullable(),
-  itemGroupId: z.string().nullable().optional(),
   navLinkId: z.string().nullable().optional(),
   collectionId: z.string().nullable().optional(),
   barcode: z.string().trim().max(64, 'At most 64 characters.'),
   costPrice: optionalMoney,
   tagsText: z.string().max(700),
-  basePrice: money,
+  // Required only for a product without options (it IS the product's price then). With options it is just the
+  // default for new variants and may be left empty.
+  basePrice: z.number().min(0, 'Cannot be negative.').nullable(),
   baseSalePrice: optionalMoney,
   images: z.array(z.object({ mediaId: z.string(), alt: localized(false, 200) })),
+  videos: z.array(z.object({ mediaId: z.string(), position: z.number().int().min(0), posterMediaId: z.string().nullable() })).max(MAX_PRODUCT_VIDEOS, `At most ${MAX_PRODUCT_VIDEOS} videos.`),
   options: z
     .array(
       z.object({
@@ -64,6 +84,8 @@ const schema = z.object({
     )
     .max(3, 'Use at most 3 options.'),
   stock: z.number({ invalid_type_error: 'Enter a quantity.' }).int('Use a whole number.').min(0, 'Cannot be negative.'),
+  /** Stock as loaded from the server (null for a new product): lets a save leave stock alone unless it was edited. */
+  stockLoaded: z.number().nullable(),
   variants: z
     .array(
       z.object({
@@ -73,6 +95,8 @@ const schema = z.object({
         price: money,
         salePrice: optionalMoney,
         stock: z.number(),
+        /** Per-region USD prices (major units; null while a cell is empty). Only used when regional pricing is on. */
+        regionPrices: z.record(z.number().nullable()).optional(),
         imageIds: z.array(z.string()),
         isVisible: z.boolean(),
         isNew: z.boolean(),
@@ -80,12 +104,32 @@ const schema = z.object({
     )
     .min(1, 'At least one variant is required.')
     .max(250, 'A product can have at most 250 variants. Reduce the number of option values.'),
+  attributes: z.record(z.array(z.string())),
+  personalisations: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string().trim().min(1, PERSONALISATION_TITLE_ERROR).max(PERSONALISATION_TITLE_MAX, `At most ${PERSONALISATION_TITLE_MAX} characters.`),
+        type: z.enum(['text', 'list']),
+        required: z.boolean(),
+        maxLength: z.number({ invalid_type_error: 'Enter a number.' }).int('Use a whole number.').min(1, 'Use at least 1.').max(PERSONALISATION_MAX_TEXT_LENGTH),
+        instructions: z.string().max(PERSONALISATION_INSTRUCTIONS_MAX),
+        options: z.array(z.object({ id: z.string(), label: z.string().trim().min(1).max(PERSONALISATION_OPTION_MAX) })).max(MAX_PERSONALISATION_OPTIONS),
+      }),
+    )
+    .max(MAX_PERSONALISATIONS, `Use at most ${MAX_PERSONALISATIONS} personalisation fields.`),
   weight: z.object({ value: dim, unit: z.enum(['g', 'kg']) }),
   dimensions: z.object({ length: dim, width: dim, height: dim, unit: z.enum(['cm', 'in']) }),
   specs: z.array(z.object({ id: z.string(), label: localized(true, 40), value: localized(true, 80) })),
   returnsAllowed: z.boolean(),
   exchangeAllowed: z.boolean(),
   returnDays: z.number().int().min(1).max(365),
+  returnPolicyId: z.string().nullable().optional(),
+  allowRestockRequests: z.boolean(),
+  allowOffers: z.boolean(),
+  processingProfileId: z.string().nullable().optional(),
+  shippingProfileId: z.string().nullable().optional(),
+  regionalPricingEnabled: z.boolean(),
   isFeatured: z.boolean(),
   isBestseller: z.boolean(),
   isNew: z.boolean(),
@@ -99,10 +143,10 @@ const L = () => ({ en: '' });
 function blankForm(): ProductForm {
   return {
     name: L(), shortDescription: L(), description: L(), materials: L(), care: L(),
-    slug: '', categoryId: '', itemGroupId: null, navLinkId: null, collectionId: null, barcode: '', costPrice: null, tagsText: '', basePrice: 0, baseSalePrice: null, stock: 0, images: [], options: [],
+    slug: '', categoryId: '', navLinkId: null, collectionId: null, barcode: '', costPrice: null, tagsText: '', basePrice: null, baseSalePrice: null, stock: 0, stockLoaded: null, images: [], videos: [], options: [], attributes: {}, personalisations: [],
     variants: [{ id: newId('var'), sku: '', options: {}, price: 0, salePrice: null, stock: 0, imageIds: [], isVisible: true, isNew: true }],
     weight: { value: null, unit: 'g' }, dimensions: { length: null, width: null, height: null, unit: 'cm' }, specs: [],
-    returnsAllowed: true, exchangeAllowed: true, returnDays: 30,
+    returnsAllowed: true, exchangeAllowed: true, returnDays: 30, returnPolicyId: null, processingProfileId: null, shippingProfileId: null, regionalPricingEnabled: false, allowRestockRequests: false, allowOffers: false,
     isFeatured: false, isBestseller: false, isNew: true, displayOrder: 100, seo: { title: L(), description: L() },
   };
 }
@@ -110,33 +154,50 @@ function blankForm(): ProductForm {
 function toForm(p: Product): ProductForm {
   return {
     name: p.name, shortDescription: p.shortDescription, description: p.description, materials: p.materials, care: p.care,
-    slug: p.slug, categoryId: p.categoryId, itemGroupId: p.itemGroupId ?? null, navLinkId: p.navLinkId ?? null, collectionId: p.collectionId ?? null, barcode: p.barcode ?? '', costPrice: p.costPrice === null || p.costPrice === undefined ? null : toMajor(p.costPrice), tagsText: p.tags.join(', '),
-    basePrice: toMajor(p.basePrice), baseSalePrice: p.baseSalePrice === null ? null : toMajor(p.baseSalePrice), stock: p.stock ?? p.variants.reduce((s, v) => s + v.stock, 0),
-    images: p.images, options: p.options,
-    variants: p.variants.map((v) => ({ ...v, price: toMajor(v.price), salePrice: v.salePrice === null ? null : toMajor(v.salePrice), isVisible: v.isVisible ?? true, isNew: false })),
-    weight: p.weight, dimensions: p.dimensions, specs: p.specs,
-    returnsAllowed: p.returnsAllowed, exchangeAllowed: p.exchangeAllowed, returnDays: p.returnDays,
+    slug: p.slug, categoryId: p.categoryId, navLinkId: p.navLinkId ?? null, collectionId: p.collectionId ?? null, barcode: p.barcode ?? '', costPrice: p.costPrice === null || p.costPrice === undefined ? null : toMajor(p.costPrice), tagsText: p.tags.join(', '),
+    basePrice: toMajor(p.basePrice), baseSalePrice: p.baseSalePrice === null ? null : toMajor(p.baseSalePrice), stock: p.stock ?? p.variants.reduce((s, v) => s + v.stock, 0), stockLoaded: p.stock ?? p.variants.reduce((s, v) => s + v.stock, 0),
+    images: p.images, videos: p.videos ?? [], options: p.options,
+    variants: p.variants.map((v) => ({ ...v, price: toMajor(v.price), salePrice: v.salePrice === null ? null : toMajor(v.salePrice), regionPrices: regionPricesToForm(v.regionPrices), isVisible: v.isVisible ?? true, isNew: false })),
+    weight: p.weight, dimensions: p.dimensions, specs: p.specs, attributes: p.attributes ?? {}, personalisations: p.personalisations ?? [],
+    returnsAllowed: p.returnsAllowed, exchangeAllowed: p.exchangeAllowed, returnDays: p.returnDays, returnPolicyId: p.returnPolicyId ?? null, processingProfileId: p.processingProfileId ?? null, shippingProfileId: p.shippingProfileId ?? null, regionalPricingEnabled: p.regionalPricingEnabled ?? false, allowRestockRequests: p.allowRestockRequests ?? false, allowOffers: p.allowOffers ?? false,
     isFeatured: p.isFeatured, isBestseller: p.isBestseller, isNew: p.isNew, displayOrder: p.displayOrder, seo: p.seo,
   };
+}
+
+/** Product-level price stored as `basePrice`: the entered price, or (for a product with options and no default
+ *  entered) the cheapest variant price, so list/sort prices stay meaningful. */
+function resolveBasePrice(v: ProductForm): number {
+  if (v.basePrice !== null && !Number.isNaN(v.basePrice) && (v.basePrice > 0 || !v.options.length)) return toMinor(v.basePrice);
+  if (!v.options.length) return 0;
+  const prices = v.variants.map((x) => toMinor(x.price)).filter((n) => Number.isFinite(n) && n > 0);
+  return prices.length ? Math.min(...prices) : 0;
 }
 
 function fromForm(v: ProductForm): ProductInput {
   const survivingImageIds = new Set(v.images.map((img) => img.mediaId));
   return {
     name: v.name, shortDescription: v.shortDescription, description: v.description, materials: v.materials, care: v.care,
-    slug: v.slug.trim(), categoryId: v.categoryId?.trim() || null, itemGroupId: v.itemGroupId?.trim() ? v.itemGroupId.trim() : null, navLinkId: v.navLinkId?.trim() ? v.navLinkId.trim() : null, collectionId: v.collectionId?.trim() ? v.collectionId.trim() : null, barcode: v.barcode.trim() ? v.barcode.trim() : null, costPrice: v.costPrice === null ? null : toMinor(v.costPrice),
+    slug: v.slug.trim(), categoryId: v.categoryId?.trim() || null, navLinkId: v.navLinkId?.trim() ? v.navLinkId.trim() : null, collectionId: v.collectionId?.trim() ? v.collectionId.trim() : null, barcode: v.barcode.trim() ? v.barcode.trim() : null, costPrice: v.costPrice === null ? null : toMinor(v.costPrice),
     tags: v.tagsText.split(',').map((t) => t.trim()).filter(Boolean),
-    basePrice: toMinor(v.basePrice), baseSalePrice: v.baseSalePrice === null ? null : toMinor(v.baseSalePrice), stock: v.stock,
-    images: v.images, options: v.options,
+    basePrice: resolveBasePrice(v), baseSalePrice: null,
+    // H1: send stock only when it was edited (with the loaded value), so a sale made while the editor
+    // was open is never overwritten by the stale number in the form.
+    ...(v.stockLoaded === null ? { stock: v.stock } : v.stock !== v.stockLoaded ? { stock: v.stock, stockExpected: v.stockLoaded } : {}),
+    images: v.images, videos: v.videos, options: v.options,
     variants: v.variants.map(({ isNew: _n, ...x }) => ({
       ...x,
       sku: x.sku.trim().toUpperCase(),
-      price: toMinor(x.price),
-      salePrice: x.salePrice === null ? null : toMinor(x.salePrice),
+      // No options: the single variant always sells at the product price (the Pricing card).
+      price: v.options.length ? toMinor(x.price) : toMinor(v.basePrice ?? 0),
+      salePrice: null, // sales are managed on the Sales page only
+      regionPrices: regionPricesFromForm(x.regionPrices, v.regionalPricingEnabled),
       imageIds: (x.imageIds || []).filter((id) => survivingImageIds.has(id)),
     })),
     weight: v.weight, dimensions: v.dimensions, specs: v.specs,
-    returnsAllowed: v.returnsAllowed, exchangeAllowed: v.exchangeAllowed, returnDays: v.returnDays,
+    // A text field carries no options; a list field's max length is irrelevant but must stay valid.
+    attributes: Object.fromEntries(Object.entries(v.attributes).filter(([, ids]) => ids.length)),
+    personalisations: v.personalisations.map((f) => ({ ...f, title: f.title.trim(), instructions: f.instructions.trim(), options: f.type === 'list' ? f.options : [] })),
+    returnsAllowed: v.returnsAllowed, exchangeAllowed: v.exchangeAllowed, returnDays: v.returnDays, returnPolicyId: v.returnPolicyId ?? null, processingProfileId: v.processingProfileId ?? null, shippingProfileId: v.shippingProfileId ?? null, regionalPricingEnabled: v.regionalPricingEnabled, allowRestockRequests: v.allowRestockRequests, allowOffers: v.allowOffers,
     isFeatured: v.isFeatured, isBestseller: v.isBestseller, isNew: v.isNew, displayOrder: v.displayOrder, seo: v.seo,
   };
 }
@@ -231,7 +292,7 @@ function ImagesSection() {
     <Card
       className="min-w-0"
       title={`Images (${fields.length}/${MAX_PRODUCT_IMAGES})`}
-      description="The first image is the primary image. Drag to reorder. Alt text describes the photo for screen readers and SEO."
+      description="Add up to 20 photos and 2 videos. The first photo is the primary image. Use the arrows to reorder. Alt text describes the photo for screen readers and SEO."
       actions={
         <Button size="sm" variant="outline" disabled={atCap} title={atCap ? `At most ${MAX_PRODUCT_IMAGES} images per product.` : undefined} icon={<ImagePlus className="h-4 w-4" aria-hidden />} onClick={() => setPicking(true)}>
           Add images
@@ -345,6 +406,9 @@ const PRESET_OPTIONS: { label: string; type: 'button' | 'swatch' }[] = [
   { label: 'Pile height',       type: 'button'  },
 ];
 
+/** Etsy-style cap on the number of options one variation can have. */
+const MAX_VARIATION_OPTIONS = 70;
+
 const DIMENSION_OPTION_NAMES = new Set(['size', 'length', 'width', 'height', 'diameter', 'pile height']);
 const DIMENSION_UNITS = ['Centimetres', 'Feet', 'Inches', 'Metres', 'Millimetres', 'Yards'] as const;
 const WEIGHT_UNITS = ['Grams', 'Kilograms', 'Ounces', 'Pounds'] as const;
@@ -407,12 +471,13 @@ function VariationEditorModal({
   const normalizedName = name.trim().toLowerCase();
   const supportsUnit = DIMENSION_OPTION_NAMES.has(normalizedName) || normalizedName === 'weight';
   const units = normalizedName === 'weight' ? WEIGHT_UNITS : DIMENSION_UNITS;
-  const canAdd = input.trim().length > 0 && (!supportsUnit || unit.length > 0);
+  const canAdd = input.trim().length > 0 && (!supportsUnit || unit.length > 0) && values.length < MAX_VARIATION_OPTIONS;
 
   const add = () => {
     const rawLabel = input.trim();
     const label = supportsUnit && unit ? rawLabel.replace(new RegExp(`(?:\\s+${unit})+$`, 'i'), '').trim() : rawLabel;
     if (!label || (supportsUnit && !unit)) return;
+    if (values.length >= MAX_VARIATION_OPTIONS) return;
     if (values.some((value) => value.label.toLowerCase() === label.toLowerCase())) return;
     setValues((current) => [...current, { id: newId('val'), label, swatch: type === 'swatch' ? swatch : null, imageId: null }]);
     setInput('');
@@ -429,6 +494,7 @@ function VariationEditorModal({
       footer={(
         <div className="flex w-full items-center justify-between gap-3">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          {values.length === 0 && <span className="ml-auto mr-3 text-[13px] text-ink-muted">Add at least 1 option</span>}
           <Button
             disabled={!name.trim() || values.length === 0 || (supportsUnit && !unit)}
             onClick={() => onSave({ name: name.trim(), type, values, unit })}
@@ -460,7 +526,7 @@ function VariationEditorModal({
 
         <div>
           <div className="mb-2">
-            <p className="label">Options {values.length > 0 && <span className="ml-1 rounded-full bg-ink px-1.5 py-0.5 text-[10px] text-white">{values.length}</span>}</p>
+            <p className="label">Options</p>
             <p className="text-xs text-ink-muted">Buyers can choose from the following options.</p>
           </div>
           <div className="flex items-center gap-2">
@@ -482,6 +548,8 @@ function VariationEditorModal({
             </div>
             <Button variant="outline" disabled={!canAdd} onClick={add}>Add</Button>
           </div>
+
+          <p className="mt-1.5 text-xs text-ink-muted num">{values.length}/{MAX_VARIATION_OPTIONS} options used</p>
 
           {values.length > 0 && (
             <ol className="mt-3 divide-y divide-sand-200 rounded-lg border border-sand-200">
@@ -584,6 +652,15 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
   const watchedOptions = useWatch({ control, name: 'options' });
   const watchedVariants = useWatch({ control, name: 'variants' });
   const { data: settings } = useSettings();
+  // Domestic and global pricing: extra "Price in <region>" columns while the product has it switched on.
+  const regionalOn = useWatch({ control, name: 'regionalPricingEnabled' });
+  const regionCols = useMemo(() => regionColumns(settings?.regions, usedRegionKeys(watchedVariants ?? [])), [settings?.regions, watchedVariants]);
+  const removeGlobalPrices = async () => {
+    const ok = await confirmAction({ title: 'Remove global prices?', body: 'Every variant goes back to a single price for all buyers. The regional prices you entered are cleared.', confirmLabel: 'Remove global prices', tone: 'danger' });
+    if (!ok) return;
+    getValues('variants').forEach((_, i) => setValue(`variants.${i}.regionPrices`, {}, { shouldDirty: true }));
+    setValue('regionalPricingEnabled', false, { shouldDirty: true });
+  };
   const { map } = useMediaMap();
   const addProductImages = (ids: string[]) => {
     const existing = new Set(imagesField.fields.map((f) => f.mediaId));
@@ -601,7 +678,7 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
     const v = getValues();
     const current = v.variants.map((x) => ({ ...x, price: x.price, salePrice: x.salePrice }));
     const slugPart = (v.slug || 'product').toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 20);
-    const next = syncVariants(v.options, current, { price: v.basePrice, salePrice: v.baseSalePrice, skuPrefix: `YS-${slugPart}`, idPrefix: productId }).map((x) => ({
+    const next = syncVariants(v.options, current, { price: v.basePrice ?? 0, salePrice: v.baseSalePrice, skuPrefix: `YS-${slugPart}`, idPrefix: productId }).map((x) => ({
       ...x,
       id: current.some((c) => c.id === x.id) ? x.id : newId('var'),
       isNew: !savedVariantIds.has(x.id),
@@ -640,7 +717,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [variantFilter, setVariantFilter] = useState('');
   const [bulkPrice, setBulkPrice] = useState('');
-  const [bulkSale, setBulkSale] = useState('');
 
   const rowId = (i: number) => watchedVariants[i]?.id ?? variants.fields[i].id;
   const filteredIndexes = variants.fields
@@ -671,13 +747,12 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
       return next;
     });
 
-  const applyBulkValue = (field: 'price' | 'salePrice', raw: string | null) => {
+  const applyBulkValue = (field: 'price', raw: string | null) => {
     const value = raw === null || raw === '' ? null : Number(raw);
-    if (field !== 'salePrice' && (value === null || Number.isNaN(value))) return;
+    if (value === null || Number.isNaN(value)) return;
     selectedIndexes.forEach((i) => {
       const opts = { shouldDirty: true, shouldValidate: formState.isSubmitted } as const;
-      if (field === 'price') setValue(`variants.${i}.price`, value ?? 0, opts);
-      else setValue(`variants.${i}.salePrice`, value, opts);
+      if (field === 'price') setValue(`variants.${i}.price`, value, opts);
     });
   };
   const applyBulkVisibility = (visible: boolean) =>
@@ -725,6 +800,9 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
             {filteredIndexes.length !== variants.fields.length && <span className="font-normal text-ink-muted"> · showing {filteredIndexes.length} matching the filter</span>}
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {regionalOn && (
+              <Button size="sm" variant="outline" onClick={() => void removeGlobalPrices()}>Remove global prices</Button>
+            )}
             <input
               type="search"
               value={variantFilter}
@@ -741,9 +819,6 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
             <p className="text-[13px] font-semibold">{selectedIndexes.length} selected</p>
             <input type="number" step="0.01" min={0} value={bulkPrice} onChange={(e) => setBulkPrice(e.target.value)} placeholder="Price" aria-label="Bulk price in USD" className="input h-8 w-24 py-1" />
             <Button size="xs" variant="outline" disabled={bulkPrice.trim() === ''} onClick={() => applyBulkValue('price', bulkPrice)}>Set price</Button>
-            <input type="number" step="0.01" min={0} value={bulkSale} onChange={(e) => setBulkSale(e.target.value)} placeholder="Sale price" aria-label="Bulk sale price in USD" className="input h-8 w-28 py-1" />
-            <Button size="xs" variant="outline" disabled={bulkSale.trim() === ''} onClick={() => applyBulkValue('salePrice', bulkSale)}>Set sale price</Button>
-            <Button size="xs" variant="outline" onClick={() => applyBulkValue('salePrice', null)}>Clear sale price</Button>
             <Button size="xs" variant="outline" onClick={() => applyBulkVisibility(true)}>Show</Button>
             <Button size="xs" variant="outline" onClick={() => applyBulkVisibility(false)}>Hide</Button>
             <Button size="xs" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
@@ -769,7 +844,9 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
                 ))}
                 <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">SKU</th>
                 <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Price (USD)</th>
-                <th scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Sale price</th>
+                {regionalOn && regionCols.map((c) => (
+                  <th key={c.key} scope="col" className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Price in {c.label}</th>
+                ))}
                 <th scope="col" className="px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Visible</th>
               </tr>
             </thead>
@@ -820,10 +897,11 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
                         <input aria-label={`Price for ${label}`} type="number" step="0.01" min={0} aria-invalid={errs?.price?.message ? true : undefined} className="input w-32 py-1.5" {...register(`variants.${i}.price`, { setValueAs: num })} />
                         {errs?.price?.message && <p className="mt-1 text-xs text-red-700">{errs.price.message}</p>}
                       </td>
-                      <td className="px-2 py-2">
-                        <input aria-label={`Sale price for ${label}`} type="number" step="0.01" min={0} aria-invalid={errs?.salePrice?.message ? true : undefined} className="input w-32 py-1.5" {...register(`variants.${i}.salePrice`, { setValueAs: numOrNull })} />
-                        {errs?.salePrice?.message && <p className="mt-1 text-xs text-red-700">{errs.salePrice.message}</p>}
-                      </td>
+                      {regionalOn && regionCols.map((c) => (
+                        <td key={c.key} className="px-2 py-2">
+                          <input aria-label={`Price in ${c.label} for ${label}`} type="number" step="0.01" min={0} placeholder="Same as price" className="input w-32 py-1.5" {...register(`variants.${i}.regionPrices.${c.key}`, { setValueAs: numOrNull })} />
+                        </td>
+                      ))}
                       <td className="px-2 py-2.5 text-right">
                         <Controller
                           control={control}
@@ -847,7 +925,7 @@ function OptionsAndVariants({ productId, savedVariantIds }: { productId: string;
               })}
               {filteredIndexes.length === 0 && (
                 <tr className="border-t border-sand-200">
-                  <td colSpan={(watchedOptions?.length ?? 0) + 6} className="px-3 py-6 text-center text-[13px] text-ink-muted">
+                  <td colSpan={(watchedOptions?.length ?? 0) + 5 + (regionalOn ? regionCols.length : 0)} className="px-3 py-6 text-center text-[13px] text-ink-muted">
                     No variants match "{variantFilter}". Clear the filter to see all {variants.fields.length}.
                   </td>
                 </tr>
@@ -997,16 +1075,76 @@ function SpecsSection() {
 // Page
 // ---------------------------------------------------------------------------------------------
 
+/** Read-only "notify me when it's back" list for the product being edited (live API only). */
+function RestockRequestsList({ productId }: { productId: string }) {
+  const { data } = useQuery(API_MODE ? `restock-requests:${productId}` : null, () => restockRequestsApi.fetchRestockRequests(productId));
+  if (!API_MODE || !data || data.items.length === 0) return null;
+  return (
+    <div className="mt-4 rounded-lg border border-sand-200 px-3 py-2.5">
+      <p className="text-[13px] font-semibold">Restock requests <span className="font-normal text-ink-muted">· {data.pending} waiting</span></p>
+      <ul className="mt-1.5 max-h-40 space-y-0.5 overflow-y-auto text-xs text-ink-soft">
+        {data.items.map((r) => (
+          <li key={r.id} className="flex justify-between gap-3">
+            <span className="truncate">{r.email}</span>
+            <span className="shrink-0 text-ink-muted">{r.notifiedAt ? 'Emailed' : 'Waiting'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Pricing & Delivery card: "Domestic and global pricing". When on, variants get per-region price columns in the
+ * variations table (or an inline grid for a product without options). Which price a buyer pays is decided
+ * server-side from their delivery country (country price, else "Everywhere else", else the normal price).
+ */
+function RegionalPricingCard({ onEditVariations }: { onEditVariations: () => void }) {
+  const { register, control } = useFormContext<ProductForm>();
+  const { data: settings } = useSettings();
+  const on = useWatch({ control, name: 'regionalPricingEnabled' });
+  const options = useWatch({ control, name: 'options' });
+  const variants = useWatch({ control, name: 'variants' });
+  const cols = useMemo(() => regionColumns(settings?.regions, usedRegionKeys(variants ?? [])), [settings?.regions, variants]);
+  const hasOptions = (options?.length ?? 0) > 0;
+
+  return (
+    <Card title="Domestic and global pricing" description="Set prices for buyers in different locations.">
+      <div className="space-y-3">
+        <CheckboxField label="Domestic and global pricing" {...register('regionalPricingEnabled')} />
+        <p className="-mt-2 text-xs text-ink-muted">A buyer pays the price for their delivery country if you set one, otherwise “Everywhere else”, otherwise the normal price. Sales and offers apply on top of it.</p>
+        {on && hasOptions && (
+          <p className="rounded-lg border border-sand-300 bg-ivory-50 px-3 py-2 text-[13px] text-ink-soft">
+            Price varies for each variation. <button type="button" className="link" onClick={onEditVariations}>Edit in variations →</button>
+          </p>
+        )}
+        {on && !hasOptions && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {cols.map((c) => (
+              <TextField key={c.key} label={`Price in ${c.label}`} prefix="USD" type="number" step="0.01" min={0} placeholder="Same as base price" {...register(`variants.0.regionPrices.${c.key}`, { setValueAs: numOrNull })} />
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function Editor({ product }: { product: Product | null }) {
   const navigate = useNavigate();
   const idRef = useRef(product?.id ?? newId('new'));
   const { data: categories } = useQuery('categories', () => categoryService.list());
-  const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
   const { data: collections } = useQuery('collections', () => collectionsApi.fetchCollections());
   const { data: navLinks } = useQuery('nav-links', () => navLinksApi.fetchNavLinks());
   const { data: all } = useQuery('products:all', () => productService.all());
   const form = useForm<ProductForm>({ resolver: zodResolver(schema), defaultValues: product ? toForm(product) : blankForm(), mode: 'onSubmit' });
   const { register, handleSubmit, setError, clearErrors, setValue, control, formState, reset, getValues } = form;
+  // "Your top categories": the leaf categories that already hold the most products (quick pick).
+  const topCategories = useMemo(() => {
+    const list = categories ?? [];
+    const parents = new Set(list.map((c) => c.parentId).filter(Boolean));
+    return list.filter((c) => !parents.has(c.id) && c.productCount > 0).sort((x, y) => y.productCount - x.productCount).slice(0, 3);
+  }, [categories]);
   const [issues, setIssues] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [slugTouched, setSlugTouched] = useState(!!product);
@@ -1044,7 +1182,7 @@ function Editor({ product }: { product: Product | null }) {
 
   const nameEn = useWatch({ control, name: 'name.en' });
   const basePrice = useWatch({ control, name: 'basePrice' });
-  const salePrice = useWatch({ control, name: 'baseSalePrice' });
+  const hasOptions = (useWatch({ control, name: 'options' }) ?? []).length > 0;
   const status: ProductStatus = product?.status ?? 'draft';
   const savedVariantIds = useMemo(() => new Set(product?.variants.map((v) => v.id) ?? []), [product]);
 
@@ -1181,7 +1319,10 @@ function Editor({ product }: { product: Product | null }) {
           ══════════════════════════════════════════ */}
           {activeTab === 'photos' && (
             <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
-              <ImagesSection />
+              <div className="min-w-0 space-y-6">
+                <ImagesSection />
+                <VideosSection />
+              </div>
               <div className="xl:self-start xl:sticky xl:top-6">
                 <Card title="Photo tips">
                   <ul className="space-y-3 text-sm text-ink-muted">
@@ -1190,6 +1331,7 @@ function Editor({ product }: { product: Product | null }) {
                     <li><span className="font-medium text-ink">Multiple angles</span> — Add front, side, detail and lifestyle shots so customers see the full product.</li>
                     <li><span className="font-medium text-ink">Alt text</span> — Fill in alt text for every photo. It helps with search rankings and accessibility.</li>
                     <li><span className="font-medium text-ink">Order</span> — Drag photos to reorder. The first photo is what customers see in search results and listings.</li>
+                    <li><span className="font-medium text-ink">Video</span> — Optional, up to 2 (MP4, WebM or MOV). Shoppers press play; nothing autoplays. Keep clips short so they load fast.</li>
                   </ul>
                 </Card>
               </div>
@@ -1204,7 +1346,7 @@ function Editor({ product }: { product: Product | null }) {
               <div className="space-y-6">
                 <Card title="Details">
                   <div className="space-y-4">
-                    <LocalizedField name="name" label="Product name" required maxLength={120} />
+                    <LocalizedField name="name" label="Product name" required maxLength={140} />
                     <LocalizedField name="shortDescription" label="Short description" maxLength={200} hint="One sentence shown under the title. Required to activate." />
                     <LocalizedField name="description" label="Description" multiline rows={5} hint="Required to activate." />
                     <TextField
@@ -1250,7 +1392,11 @@ function Editor({ product }: { product: Product | null }) {
           ══════════════════════════════════════════ */}
           {activeTab === 'options' && (
             <div className="grid gap-6 xl:grid-cols-[1fr_280px]">
-              <OptionsAndVariants productId={idRef.current} savedVariantIds={savedVariantIds} />
+              <div className="min-w-0 space-y-6">
+                <OptionsAndVariants productId={idRef.current} savedVariantIds={savedVariantIds} />
+                <AttributesCard />
+                <PersonalisationCard />
+              </div>
               <div className="xl:self-start xl:sticky xl:top-6">
                 <Card title="Tips">
                   <ul className="space-y-3 text-sm text-ink-muted">
@@ -1259,6 +1405,7 @@ function Editor({ product }: { product: Product | null }) {
                     <li><span className="font-medium text-ink">Price</span> — Each variant can have its own price. Leave it the same if all sizes cost the same.</li>
                     <li><span className="font-medium text-ink">Stock</span> — How many units are available. Set to 0 to show "Sold out" on the store.</li>
                     <li><span className="font-medium text-ink">Visible</span> — Hide a variant from the store without deleting it. Useful for out-of-season sizes.</li>
+                    <li><span className="font-medium text-ink">Personalisation</span> — Ask buyers for details such as a custom size or a name (up to 5 fields). Answers show on the order; they do not change price or stock.</li>
                     <li><span className="font-medium text-ink">No options?</span> — If the product comes in only one version, skip this tab and set price and stock in Pricing &amp; Delivery.</li>
                   </ul>
                 </Card>
@@ -1272,25 +1419,54 @@ function Editor({ product }: { product: Product | null }) {
           {activeTab === 'pricing' && (
             <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="space-y-6">
-                <Card title="Pricing" description="USD is the base currency. Variants can override these defaults.">
+                <Card title="Pricing" description={hasOptions ? 'This product has variations: each variation has its own price in Item Options.' : 'USD is the base currency. This is the price of the product.'}>
                   <div className="space-y-4">
                     <div>
-                      <TextField id="base-price" label="Base price" prefix="USD" type="number" step="0.01" min={0} required error={formState.errors.basePrice?.message} {...register('basePrice', { setValueAs: num })} />
-                      <PricePreview usdMajor={basePrice} />
+                      <TextField
+                        id="base-price"
+                        label={hasOptions ? 'Default price for new variations' : 'Price'}
+                        prefix="USD"
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        required={!hasOptions}
+                        hint={hasOptions ? 'Optional. Used only to pre-fill new variations; buyers see each variation’s own price.' : 'Required. The product has no variations, so buyers pay this price.'}
+                        error={formState.errors.basePrice?.message}
+                        {...register('basePrice', { setValueAs: numOrNull })}
+                      />
+                      <PricePreview usdMajor={basePrice ?? 0} />
                     </div>
-                    <div>
-                      <TextField id="sale-price" label="Sale price" prefix="USD" type="number" step="0.01" min={0} hint="Optional. Must be lower than the base price." error={formState.errors.baseSalePrice?.message} {...register('baseSalePrice', { setValueAs: numOrNull })} />
-                      <PricePreview usdMajor={salePrice} />
-                    </div>
+                    <p className="text-[13px] text-ink-muted">
+                      Discounts are not set here. Create a sale for this product (or the whole shop) on the <Link to="/sales" className="link">Sales</Link> page.
+                    </p>
                   </div>
                 </Card>
 
+                <RegionalPricingCard onEditVariations={() => setActiveTab('options')} />
+
                 <Card title="Stock" description="One stock count for the whole product. All variants sell from this same pool.">
                   <TextField id="product-stock" label="Stock" type="number" step={1} min={0} required hint='Total units available across every variant. Set to 0 to show "Sold out" on the store.' error={formState.errors.stock?.message} {...register('stock', { setValueAs: num })} />
+                  {product && <RestockRequestsList productId={product.id} />}
+                </Card>
+
+                <Card title="Selling options" description="Optional extras for this product on the storefront.">
+                  <div className="space-y-4">
+                    <CheckboxField label="Offer “Notify me when it’s back” when sold out" {...register('allowRestockRequests')} />
+                    <p className="-mt-2 text-xs text-ink-muted">Shoppers can leave their email on the sold-out product page. They get one email when stock is back.</p>
+                    <CheckboxField label="Accept offers from buyers" {...register('allowOffers')} />
+                    <p className="-mt-2 text-xs text-ink-muted">Signed-in buyers can offer a lower price (at least half of the current price). You accept, decline or counter on the Offers page; an accepted offer is a private price for 48 hours.</p>
+                  </div>
                 </Card>
               </div>
 
               <div className="space-y-6">
+                {API_MODE ? (
+                  <>
+                    <Controller control={control} name="shippingProfileId" render={({ field }) => <ShippingProfileCard value={field.value ?? null} onChange={(id) => field.onChange(id)} productName={getValues('slug') || getValues('name.en')} />} />
+                    <Controller control={control} name="processingProfileId" render={({ field }) => <ProcessingProfileCard value={field.value ?? null} onChange={(id) => field.onChange(id)} />} />
+                    <Controller control={control} name="returnPolicyId" render={({ field }) => <ReturnPolicyCard value={field.value ?? null} onChange={(id) => field.onChange(id)} />} />
+                  </>
+                ) : (
                 <Card title="Returns & exchanges" description="These settings appear on the product page for customers.">
                   <div className="space-y-4">
                     <CheckboxField label="Returns accepted" {...register('returnsAllowed')} />
@@ -1310,10 +1486,11 @@ function Editor({ product }: { product: Product | null }) {
                     />
                   </div>
                 </Card>
+                )}
                 <Card title="Tips">
                   <ul className="space-y-3 text-sm text-ink-muted">
                     <li><span className="font-medium text-ink">Base price</span> — The default selling price shown on the store. Variants can override this individually.</li>
-                    <li><span className="font-medium text-ink">Sale price</span> — Optional discounted price. Must be lower than the base price. Shows a strikethrough on the store.</li>
+                    <li><span className="font-medium text-ink">Discounts</span> — Create a sale on the Sales page; it can cover the whole shop or only this product.</li>
                     <li><span className="font-medium text-ink">Weight & dimensions</span> — Used by shipping carriers to calculate rates. Optional but recommended.</li>
                     <li><span className="font-medium text-ink">Returns accepted</span> — Whether customers can return or exchange this item after delivery.</li>
                     <li><span className="font-medium text-ink">Return window</span> — Days after delivery during which returns are allowed. Default is 30 days.</li>
@@ -1378,18 +1555,23 @@ function Editor({ product }: { product: Product | null }) {
               <div className="space-y-6">
                 <Card title="Organisation">
                   <div className="space-y-4">
-                    <SelectField id="category" label="Category" error={formState.errors.categoryId?.message} {...register('categoryId')}>
-                      <option value="">Select…</option>
-                      {(categories ?? []).map((c) => (
-                        <option key={c.id} value={c.id}>{c.name.en}{c.isActive ? '' : ' (inactive)'}</option>
-                      ))}
-                    </SelectField>
-                    <SelectField id="item-group" label="Item Group" error={formState.errors.itemGroupId?.message} {...register('itemGroupId')}>
-                      <option value="">None</option>
-                      {(itemGroups ?? []).filter((g) => g.isActive).map((g) => (
-                        <option key={g.id} value={g.id}>{g.nameEn}</option>
-                      ))}
-                    </SelectField>
+                    <Controller
+                      control={control}
+                      name="categoryId"
+                      render={({ field }) => (
+                        <CategoryPicker label="Category" categories={categories ?? []} value={field.value} onChange={field.onChange} error={formState.errors.categoryId?.message} hint="Pick a sub-category when the category has one (for example Rugs › Runner)." />
+                      )}
+                    />
+                    {topCategories.length > 0 && (
+                      <div className="-mt-2 flex flex-wrap items-center gap-2" aria-label="Your top categories">
+                        <span className="text-xs text-ink-muted">Your top categories:</span>
+                        {topCategories.map((c) => (
+                          <button key={c.id} type="button" onClick={() => setValue('categoryId', c.id, { shouldDirty: true })} className="rounded-full border border-sand-300 px-2.5 py-1 text-xs font-medium text-ink-soft hover:border-brand-400 hover:text-brand-700">
+                            + {categoryPath(categories ?? [], c.id) ?? c.name.en}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <SelectField id="nav-link" label="Nav Link" error={formState.errors.navLinkId?.message} {...register('navLinkId')}>
                       <option value="">None</option>
                       {(navLinks ?? []).filter((l) => l.isActive).map((l) => (
@@ -1421,8 +1603,7 @@ function Editor({ product }: { product: Product | null }) {
               <div className="xl:self-start xl:sticky xl:top-6">
                 <Card title="Tips">
                   <ul className="space-y-3 text-sm text-ink-muted">
-                    <li><span className="font-medium text-ink">Category</span> — Controls where the product appears in store navigation.</li>
-                    <li><span className="font-medium text-ink">Item Group</span> — Groups related products together (e.g. same design, different sizes).</li>
+                    <li><span className="font-medium text-ink">Category</span> — Controls where the product appears in store navigation. If a category has sub-categories, pick the sub-category (for example Rugs › Runner).</li>
                     <li><span className="font-medium text-ink">Nav Link</span> — Links the product directly from a header navigation item.</li>
                     <li><span className="font-medium text-ink">Collection</span> — Adds the product to a curated landing page (e.g. Wedding Guide, Top Gifts).</li>
                     <li><span className="font-medium text-ink">Display order</span> — Lower numbers appear first in Featured sorting. Default is 100.</li>

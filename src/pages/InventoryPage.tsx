@@ -15,7 +15,8 @@ import { ProductStatusBadge, StockBadge } from '@/components/ui/StatusBadges';
 import { usePageMeta, useSettings, useDebounced } from '@/hooks/misc';
 import { useListParams } from '@/hooks/useListParams';
 import { invalidate, useQuery } from '@/hooks/useQuery';
-import { inventoryApi, itemGroupsApi, navLinksApi } from '@/api';
+import { inventoryApi, navLinksApi } from '@/api';
+import { categoryFilterOptions, categoryPath } from '@/utils/categoryTree';
 import { ApiError, errorMessage } from '@/services/api';
 import { categoryService, inventoryService } from '@/services/catalogServices';
 import { settingsService } from '@/services/settingsService';
@@ -458,17 +459,15 @@ export default function InventoryPage() {
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
   const tab = rawTab === 'history' ? 'history'
-    : rawTab === 'itemGroup' ? 'itemGroup'
     : rawTab === 'navLink' ? 'navLink'
     : 'category';
-  const list = useListParams(['stock', 'category', 'status', 'itemGroup', 'navLink'], { sort: 'stock', dir: 'asc', pageSize: 25 });
+  const list = useListParams(['stock', 'category', 'status', 'navLink'], { sort: 'stock', dir: 'asc', pageSize: 25 });
   const { data: settings, isLoading: settingsLoading } = useSettings();
   // M-I2: the live threshold drives the list filter, the badges and the Dashboard —
   // it is read from settings here and passed down, never from the seed.
   const threshold = settings?.store.lowStockThreshold ?? 5;
   const { data, isLoading, isFetching, error, refetch } = useQuery(`inventory:list:${list.key}:${threshold}`, () => inventoryService.list(list.query, threshold), { keepPrevious: true });
   const { data: categories } = useQuery('categories', () => categoryService.list());
-  const { data: itemGroups } = useQuery('item-groups', () => itemGroupsApi.fetchItemGroups());
   const { data: navLinks } = useQuery('nav-links', () => navLinksApi.fetchNavLinks());
   const [adjusting, setAdjusting] = useState<InventoryRow | null>(null);
   // L-I4: bulk adjust selection (page-scoped — changing page or filters clears it,
@@ -479,7 +478,7 @@ export default function InventoryPage() {
     setSelected(new Set());
   }, [list.key]);
   const selectedRows = (data?.items ?? []).filter((r) => selected.has(r.variantId));
-  const catName = useMemo(() => new Map((categories ?? []).map((c) => [c.id, c.name.en])), [categories]);
+  const catName = useMemo(() => new Map((categories ?? []).map((c) => [c.id, categoryPath(categories ?? [], c.id) ?? c.name.en])), [categories]);
 
   const columns: Column<InventoryRow>[] = [
     {
@@ -550,7 +549,6 @@ export default function InventoryPage() {
         }}
         tabs={[
           { id: 'category', label: 'By Category' },
-          { id: 'itemGroup', label: 'By Item Group' },
           { id: 'navLink', label: 'By Nav Link' },
           { id: 'history', label: 'Adjustment history' },
         ]}
@@ -569,8 +567,7 @@ export default function InventoryPage() {
               { key: 'stock', label: 'Stock', options: [{ value: 'low', label: `Low (≤ ${threshold})` }, { value: 'out', label: 'Out of stock' }, { value: 'in', label: 'In stock' }] },
               { key: 'status', label: 'Product status', options: [{ value: 'active', label: 'Active' }, { value: 'draft', label: 'Draft' }, { value: 'archived', label: 'Archived' }] },
               // Show only the group filter relevant to the active tab.
-              ...(tab === 'category' ? [{ key: 'category', label: 'Category', options: (categories ?? []).map((c) => ({ value: c.id, label: c.name.en })) }] : []),
-              ...(tab === 'itemGroup' ? [{ key: 'itemGroup', label: 'Item group', options: (itemGroups ?? []).map((g) => ({ value: g.id, label: g.nameEn })) }] : []),
+              ...(tab === 'category' ? [{ key: 'category', label: 'Category', options: categoryFilterOptions(categories ?? []) }] : []),
               ...(tab === 'navLink' ? [{ key: 'navLink', label: 'Nav link', options: (navLinks ?? []).map((n) => ({ value: n.id, label: n.label.en })) }] : []),
             ]}
             values={list.query.filters}

@@ -16,6 +16,8 @@ import { usePageMeta, useDebounced } from '@/hooks/misc';
 import { invalidate, useQuery } from '@/hooks/useQuery';
 import { ApiError, errorMessage } from '@/services/api';
 import { MEDIA_RULES, mediaService } from '@/services/contentServices';
+import { MediaThumb } from '@/components/media/MediaThumb';
+import { isVideoAsset } from '@/utils/video';
 import { toast } from '@/store';
 import type { MediaAsset, MediaUsage } from '@/types';
 import { formatDateTime } from '@/utils/dates';
@@ -186,7 +188,11 @@ function MediaDetails({ asset, onClose }: { asset: MediaAsset; onClose: () => vo
       {confirming && <DeletePanel asset={asset} usages={usages ?? []} onCancel={() => setConfirming(false)} onDeleted={onClose} />}
 
       <div className="overflow-hidden rounded-lg border border-sand-200 bg-sand-100">
+        {isVideoAsset(asset) ? (
+          <video src={asset.url} controls playsInline preload="metadata" className="max-h-72 w-full bg-black" />
+        ) : (
         <img src={asset.url} alt={asset.alt.en || asset.fileName} className="max-h-72 w-full bg-[linear-gradient(45deg,#F3ECE1_25%,transparent_25%,transparent_75%,#F3ECE1_75%),linear-gradient(45deg,#F3ECE1_25%,transparent_25%,transparent_75%,#F3ECE1_75%)] bg-[length:16px_16px] bg-[position:0_0,8px_8px] object-contain" />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -362,7 +368,7 @@ export default function MediaPage() {
                         selectedId === m.id ? 'border-brand-600' : 'border-transparent hover:border-sand-300',
                       )}
                     >
-                      <img src={m.url} alt="" className="aspect-square w-full object-cover" loading="lazy" />
+                      <MediaThumb asset={m} alt="" className="aspect-square w-full object-cover" />
                       {m.source === 'upload' && <span className="absolute bottom-1 left-1 rounded bg-ink/75 px-1 text-2xs font-medium text-white">Local</span>}
                       {noAlt && (
                         <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-amber-950 ring-2 ring-white" title="Alt text missing">

@@ -140,6 +140,18 @@ const TIPS: { pattern: RegExp; tip: PageTip }[] = [
     },
   },
   {
+    pattern: /^\/attributes/,
+    tip: {
+      heading: 'Attributes',
+      tips: [
+        { title: 'What are they?', body: 'Structured fields such as Shape, Pattern or Room. Buyers can filter the shop by them, unlike free-text specifications.' },
+        { title: 'Categories', body: 'Leave categories empty to show an attribute for every product. Choose a category to limit it (sub-categories are included).' },
+        { title: 'Limits', body: 'A single-choice attribute takes one value. Multi-choice attributes take up to the maximum you set.' },
+        { title: 'Excel', body: 'Each attribute has a column attr_<key> in the product export and import, with labels separated by commas.' },
+      ],
+    },
+  },
+  {
     pattern: /^\/media/,
     tip: {
       heading: 'Media Library',
@@ -246,17 +258,6 @@ const TIPS: { pattern: RegExp; tip: PageTip }[] = [
         { title: 'Order', body: 'Drag to reorder links. The order here is the order customers see them.' },
         { title: 'Active / inactive', body: 'Inactive links are hidden from the storefront without being deleted.' },
         { title: 'Linking products', body: 'You can link a nav item directly to a product from the product editor\'s Settings tab.' },
-      ],
-    },
-  },
-  {
-    pattern: /^\/item-groups/,
-    tip: {
-      heading: 'Item Groups',
-      tips: [
-        { title: 'What is an item group?', body: 'Groups related products together — for example, the same rug design available in multiple sizes.' },
-        { title: 'Usage', body: 'Assign an item group to a product from the product editor\'s Settings tab.' },
-        { title: 'Storefront', body: 'Some themes show grouped products as swatches or size selectors on the product page.' },
       ],
     },
   },

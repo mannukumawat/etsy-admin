@@ -28,7 +28,7 @@ describe('seed data', () => {
   it('reuses storefront ids and is internally consistent', () => {
     expect(db.products.filter((p) => p.status === 'active')).toHaveLength(20);
     expect(db.products.find((p) => p.id === 'p-mug')?.variants.map((v) => v.sku)).toEqual(['YS-MUG-SAND', 'YS-MUG-SAGE', 'YS-MUG-BLUSH', 'YS-MUG-CHARCOAL']);
-    expect(db.categories.map((c) => c.id)).toEqual(['ceramics', 'bags', 'jewellery', 'home-decor', 'gift-sets']);
+    expect(db.categories.map((c) => c.id)).toEqual(['ceramics', 'bags', 'jewellery', 'home-decor', 'gift-sets', 'rugs', 'rugs-runner', 'rugs-doormat']);
     for (const o of db.orders) {
       expect(o.lines.reduce((s, l) => s + l.lineTotal, 0)).toBe(o.subtotal);
       expect(o.total).toBe(o.subtotal - o.discount + o.shipping + o.tax);
@@ -92,6 +92,28 @@ describe('categories and inventory', () => {
     expect(res.moved).toBe(6);
     expect(db.products.some((p) => p.categoryId === 'ceramics')).toBe(false);
     await expect(categoryService.remove('gift-sets')).resolves.toEqual({ moved: 0 });
+  });
+
+  it('enforces the two-level category tree', async () => {
+    const base = { description: { en: '' }, imageId: null, bannerId: null, displayOrder: 5, isActive: true };
+    const child = await categoryService.create({ ...base, name: { en: 'Shag' }, slug: 'rugs-shag', parentId: 'rugs' });
+    expect(child.parentId).toBe('rugs');
+    // a third level, a parent that has products, and a self-parent are all rejected
+    await expect(categoryService.create({ ...base, name: { en: 'Deep' }, slug: 'deep', parentId: 'rugs-shag' })).rejects.toMatchObject({ code: 'validation' });
+    await expect(categoryService.create({ ...base, name: { en: 'Under mugs' }, slug: 'under-ceramics', parentId: 'ceramics' })).rejects.toMatchObject({ code: 'validation' });
+    await expect(categoryService.update('rugs', { ...base, name: { en: 'Rugs' }, slug: 'rugs', parentId: 'rugs' })).rejects.toMatchObject({ code: 'validation' });
+    // a category with sub-categories cannot be deleted, nor become a sub-category itself
+    await expectApiError(categoryService.remove('rugs'), 'in_use');
+    await expect(categoryService.update('rugs', { ...base, name: { en: 'Rugs' }, slug: 'rugs', parentId: 'bags' })).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  it('filters products and inventory by a parent category including its sub-categories', async () => {
+    const product = db.products.find((p) => p.categoryId === 'ceramics')!;
+    product.categoryId = 'rugs-runner';
+    const byParent = await productService.list({ filters: { category: 'rugs' }, page: 1, pageSize: 50 } as never);
+    expect(byParent.items.some((p) => p.id === product.id)).toBe(true);
+    const bySub = await productService.list({ filters: { category: 'rugs-doormat' }, page: 1, pageSize: 50 } as never);
+    expect(bySub.items.some((p) => p.id === product.id)).toBe(false);
   });
 
   it('records stock adjustments with reasons and rejects negative stock', async () => {

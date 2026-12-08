@@ -4,6 +4,7 @@ import { API_MODE } from '@/api';
 import { invalidate, useQuery } from '@/hooks/useQuery';
 import { errorMessage } from '@/services/api';
 import { MEDIA_RULES, mediaService } from '@/services/contentServices';
+import { isVideoAsset } from '@/utils/video';
 import { toast } from '@/store';
 import type { MediaAsset } from '@/types';
 import { prepareUploads } from '@/utils/media';
@@ -132,7 +133,7 @@ export function MediaPickerModal({ open, onClose, onSelect, multiple = false, in
         <EmptyState icon={<ImageOff className="h-6 w-6" aria-hidden />} title="No images match" />
       ) : (
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5" role="listbox" aria-multiselectable={multiple} aria-label="Media">
-          {data.map((m) => {
+          {data.filter((m) => !isVideoAsset(m)).map((m) => {
             const on = selected.includes(m.id);
             return (
               <li key={m.id} role="option" aria-selected={on}>
