@@ -90,7 +90,8 @@ const schema = z.object({
     .array(
       z.object({
         id: z.string(),
-        sku: z.string().trim().min(1, 'SKU is required.'),
+        // Empty = generated from the URL slug on save (a product without options has no SKU field on screen).
+        sku: z.string().trim(),
         options: z.record(z.string()),
         price: money,
         salePrice: optionalMoney,
@@ -173,6 +174,12 @@ function resolveBasePrice(v: ProductForm): number {
   return prices.length ? Math.min(...prices) : 0;
 }
 
+/** SKU for a variant left blank: slug in capitals (A–Z, 0–9, hyphens, max 40), plus a number when there are several. */
+function autoSku(base: string, n: number | null): string {
+  const core = (base || 'ITEM').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, n ? 35 : 40) || 'ITEM';
+  return n ? `${core}-${n}` : core.length >= 2 ? core : `${core}-1`;
+}
+
 function fromForm(v: ProductForm): ProductInput {
   const survivingImageIds = new Set(v.images.map((img) => img.mediaId));
   return {
@@ -184,9 +191,9 @@ function fromForm(v: ProductForm): ProductInput {
     // was open is never overwritten by the stale number in the form.
     ...(v.stockLoaded === null ? { stock: v.stock } : v.stock !== v.stockLoaded ? { stock: v.stock, stockExpected: v.stockLoaded } : {}),
     images: v.images, videos: v.videos, options: v.options,
-    variants: v.variants.map(({ isNew: _n, ...x }) => ({
+    variants: v.variants.map(({ isNew: _n, ...x }, i) => ({
       ...x,
-      sku: x.sku.trim().toUpperCase(),
+      sku: x.sku.trim() ? x.sku.trim().toUpperCase() : autoSku(v.slug || v.name.en, v.variants.length > 1 ? i + 1 : null),
       // No options: the single variant always sells at the product price (the Pricing card).
       price: v.options.length ? toMinor(x.price) : toMinor(v.basePrice ?? 0),
       salePrice: null, // sales are managed on the Sales page only
